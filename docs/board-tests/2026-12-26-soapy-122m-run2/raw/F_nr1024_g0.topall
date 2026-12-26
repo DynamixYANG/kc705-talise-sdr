@@ -1,0 +1,7 @@
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+  79986 user      20   0 3993900 340544 191008 R 225,0   1,0   0:42.66 python3
+    322 root      20   0       0      0      0 R  93,8   0,0   8:33.41 cmpl_status_th1
+  80032 user      25   5 1285588 112032  40152 S  75,0   0,3   0:11.57 python3
+    324 root      20   0       0      0      0 R  56,2   0,0  18:43.73 cmpl_status_th3
+    839 root      20   0  245564  12320   7748 S  43,8   0,0   3:35.31 polkitd
+      1 root      20   0  167320  12508   8348 S  12,5   0,0   0:29.93 systemd

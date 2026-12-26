@@ -1,0 +1,197 @@
+options:
+  parameters:
+    author: ''
+    catch_exceptions: 'True'
+    category: '[GRC Hier Blocks]'
+    cmake_opt: ''
+    comment: ''
+    copyright: ''
+    description: 'Tx tone to the KC705 + ADRV9008, ORx spectrum back (RF leakage Tx to ORx)'
+    gen_cmake: 'On'
+    gen_linking: dynamic
+    generate_options: qt_gui
+    hier_block_src_path: '.:'
+    id: kc705_tx_rx
+    max_nouts: '0'
+    output_language: python
+    placement: (0,0)
+    qt_qss_theme: ''
+    realtime_scheduling: ''
+    run: 'True'
+    run_command: '{python} -u {filename}'
+    run_options: prompt
+    sizing_mode: fixed
+    thread_safe_setters: ''
+    title: KC705 Tx to ORx
+    window_size: (1000,1000)
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [8, 8]
+    rotation: 0
+    state: enabled
+
+blocks:
+- name: samp_rate
+  id: variable
+  parameters:
+    comment: 'Profile rate / 8; 122.88e6 and 245.76e6 also work (Tx max 122.88e6 on PCIe x4)'
+    value: 61.44e6
+  states:
+    coordinate: [8, 96]
+    state: enabled
+- name: freq
+  id: variable_qtgui_range
+  parameters:
+    comment: ''
+    gui_hint: ''
+    label: RF frequency (Hz)
+    min_len: '200'
+    orient: QtCore.Qt.Horizontal
+    rangeType: float
+    start: 75e6
+    step: 1e6
+    stop: 6e9
+    value: 2.4e9
+    widget: counter_slider
+  states:
+    coordinate: [200, 8]
+    state: enabled
+- name: tone
+  id: variable_qtgui_range
+  parameters:
+    comment: ''
+    gui_hint: ''
+    label: Tone (Hz)
+    min_len: '200'
+    orient: QtCore.Qt.Horizontal
+    rangeType: float
+    start: -20e6
+    step: 100e3
+    stop: 20e6
+    value: 1e6
+    widget: counter_slider
+  states:
+    coordinate: [200, 96]
+    state: enabled
+- name: tx_gain
+  id: variable_qtgui_range
+  parameters:
+    comment: Minus the attenuation. 0 dB = maximum output power.
+    gui_hint: ''
+    label: Tx gain (dB)
+    min_len: '200'
+    orient: QtCore.Qt.Horizontal
+    rangeType: float
+    start: -41.95
+    step: '0.05'
+    stop: '0'
+    value: -20
+    widget: counter_slider
+  states:
+    coordinate: [200, 184]
+    state: enabled
+- name: analog_sig_source_x_0
+  id: analog_sig_source_x
+  parameters:
+    affinity: ''
+    alias: ''
+    amp: '0.5'
+    comment: ''
+    freq: tone
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    offset: '0'
+    phase: '0'
+    samp_rate: samp_rate
+    type: complex
+    waveform: analog.GR_COS_WAVE
+  states:
+    coordinate: [8, 280]
+    state: enabled
+- name: kc705_sink_0
+  id: kc705_sink
+  parameters:
+    affinity: ''
+    alias: ''
+    bandwidth: '0'
+    comment: ''
+    dev: '"driver=kc705,transport=pcie"'
+    freq: freq
+    gain: tx_gain
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    nchan: '1'
+    samp_rate: samp_rate
+    stream_args: '""'
+    use_case: '""'
+  states:
+    coordinate: [400, 280]
+    state: enabled
+- name: kc705_source_0
+  id: kc705_source
+  parameters:
+    affinity: ''
+    alias: ''
+    antenna: '"ORX1"'
+    bandwidth: '0'
+    comment: ''
+    dev: '"driver=kc705,transport=pcie"'
+    freq: freq
+    gain: '0'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    orx_source: '"jesd"'
+    samp_rate: samp_rate
+    stream_args: '""'
+    use_case: '""'
+  states:
+    coordinate: [8, 440]
+    state: enabled
+- name: qtgui_freq_sink_x_0
+  id: qtgui_freq_sink_x
+  parameters:
+    affinity: ''
+    alias: ''
+    alpha1: '1.0'
+    autoscale: 'False'
+    average: '0.2'
+    axislabels: 'True'
+    bw: samp_rate
+    color1: '"blue"'
+    comment: ''
+    ctrlpanel: 'False'
+    fc: freq
+    fftsize: '4096'
+    freqhalf: 'True'
+    grid: 'True'
+    gui_hint: ''
+    label: Relative Gain
+    label1: ORx
+    legend: 'True'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    name: '"ORx spectrum"'
+    nconnections: '1'
+    showports: 'False'
+    tr_chan: '0'
+    tr_level: '0.0'
+    tr_mode: qtgui.TRIG_MODE_FREE
+    tr_tag: '""'
+    type: complex
+    update_time: '0.10'
+    wintype: window.WIN_BLACKMAN_hARRIS
+    ymax: '-20'
+    ymin: '-140'
+  states:
+    coordinate: [400, 440]
+    state: enabled
+
+connections:
+- [analog_sig_source_x_0, '0', kc705_sink_0, '0']
+- [kc705_source_0, '0', qtgui_freq_sink_x_0, '0']
+
+metadata:
+  file_format: 1
+  grc_version: 3.10.1.1

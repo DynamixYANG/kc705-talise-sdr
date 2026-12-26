@@ -1,0 +1,2 @@
+Soapy getGain(RX) = 0.0 dB (not set by this script)
+overflow returns during capture: 0  capture took 10.5 s

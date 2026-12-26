@@ -1,0 +1,3 @@
+// Generated at configure time from docs/regmap/regmap.yaml (do not edit)
+extern const char *kRegmapYaml;
+const char *kRegmapYaml = R"RMAP(@TCFG_REGMAP_YAML@)RMAP";

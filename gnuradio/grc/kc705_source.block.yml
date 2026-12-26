@@ -1,0 +1,70 @@
+id: kc705_source
+label: KC705 Source (ORx)
+category: '[KC705 ADRV9008]'
+flags: [python, throttle]
+
+parameters:
+- id: samp_rate
+  label: Sample Rate
+  dtype: float
+  default: samp_rate
+- id: freq
+  label: Center Freq (Hz)
+  dtype: real
+  default: '2.4e9'
+- id: gain
+  label: ORx Gain (dB, -30..0)
+  dtype: real
+  default: '0'
+- id: antenna
+  label: Antenna
+  dtype: enum
+  options: ['"ORX1"', '"ORX2"']
+  option_labels: [ORX1, ORX2]
+- id: bandwidth
+  label: Bandwidth (Hz, 0 = default)
+  dtype: real
+  default: '0'
+  hide: part
+- id: orx_source
+  label: ORx data source
+  dtype: enum
+  options: ['"jesd"', '"ramp"', '"loopback"']
+  option_labels: [JESD (RF), Internal ramp, Digital Tx loopback]
+- id: use_case
+  label: Use case (re-initialises the radio)
+  dtype: string
+  default: '""'
+  hide: part
+- id: dev
+  label: Device string
+  dtype: string
+  default: '"driver=kc705,transport=pcie"'
+  hide: part
+- id: stream_args
+  label: Stream arguments
+  dtype: string
+  default: '""'
+  hide: part
+
+outputs:
+- domain: stream
+  dtype: complex
+
+templates:
+  imports: from gr_kc705 import kc705_source
+  make: |-
+    kc705_source(${samp_rate}, ${freq}, ${gain}, ${antenna}, ${bandwidth}, dev=${dev},
+                 orx_source=${orx_source}, use_case=${use_case}, stream_args=${stream_args})
+  callbacks:
+  - set_freq(${freq})
+  - set_gain(${gain})
+  - set_antenna(${antenna})
+
+documentation: |-
+  ORx path of the KC705 + ADRV9008 board through gr-soapy and the kc705 SoapySDR driver.
+  One receive channel; antenna ORX1 / ORX2. Sample rates: profile rate / 1, 2, 4, 8
+  (61.44 / 122.88 / 245.76 / 491.52 MSPS with the default profile; the host link limits what streams).
+  Tx and ORx share one LO: the last frequency set wins.
+
+file_format: 1

@@ -1,0 +1,32 @@
+id: kc705_nr_tm_source
+label: 5G NR TM3.1a Source (256-QAM)
+category: '[KC705 ADRV9008]'
+flags: [python]
+
+parameters:
+- id: rms
+  label: Digital RMS (full scale 1)
+  dtype: enum
+  options: ['0.2', '0.25']
+  option_labels: ['0.2', '0.25 (+2 dB)']
+  default: '0.2'
+- id: rate_limit
+  label: Rate limit (0 = none)
+  dtype: real
+  default: '0'
+  hide: ${ 'none' if rate_limit else 'part' }
+
+outputs:
+- domain: stream
+  dtype: complex
+
+templates:
+  imports: from gr_kc705 import nr_tm_source
+  make: nr_tm_source(${rms}, ${rate_limit})
+
+documentation: |-
+  5G NR downlink, 100 MHz, 30 kHz subcarrier spacing, 273 RB, 256-QAM on all RBs, DM-RS on symbols 2 and 11.
+  One 10 ms frame at 122.88 MSPS, looped, 629 Mb/s of uncoded payload. Test-model style, not a conformance signal.
+  Use a rate limit for a copy that only feeds a display: a branch off the live Tx stream can make the Tx underflow.
+
+file_format: 1

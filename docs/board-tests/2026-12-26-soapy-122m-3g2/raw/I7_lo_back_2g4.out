@@ -1,0 +1,3 @@
+before: {"lo_hz": 3200000000, "locked": true, "init_cals_done": "0x000e1ddf", "init_cal_errors": "0x00000000", "done_names": ["txbbf", "adctuner", "tia", "dcoffset", "txattdelay", "flash", "pathdelay", "txlolint", "txqec", "lbrxlodelay", "lbrxqec", "orxqec", "txdac", "adcstitch"]}
+LO_RETUNE job id/result: 3
+after:  {"lo_hz": 2400000000, "locked": true, "init_cals_done": "0x000e1ddf", "init_cal_errors": "0x00000000", "done_names": ["txbbf", "adctuner", "tia", "dcoffset", "txattdelay", "flash", "pathdelay", "txlolint", "txqec", "lbrxlodelay", "lbrxqec", "orxqec", "txdac", "adcstitch"]}

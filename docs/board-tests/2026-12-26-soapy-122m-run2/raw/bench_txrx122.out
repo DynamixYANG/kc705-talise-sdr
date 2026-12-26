@@ -1,0 +1,9 @@
+[INFO] KC705: /dev/xdma0 via pcie, FPGA 0.2.0 (6d79d02c), serial xxxxxxxxxxxxxx
+[INFO] KC705: host link PCIe Gen2 x4, 1.60 GB/s per direction for samples
+[INFO] KC705: profile tx491_orx491, 491.520 MSPS
+t= 10.0s rx=   1228.8 MS ovf=0 errs={} last10s=122.88 MS/s
+t= 20.0s rx=   2457.7 MS ovf=0 errs={} last10s=122.89 MS/s
+t= 30.0s rx=   3686.5 MS ovf=0 errs={} last10s=122.89 MS/s
+FPGA orx_overflows 2364328 -> 2364328  tx_underflows 0 -> 0
+RESULT rate=122.88 tx=True dur=30.00s samples=3686548744 expected=3686406709 ratio=1.00004 avg=122.885 MS/s overflows=0 other_errs={} tx_samples=5007343616 tx_errs={}
+spectrum: strongest bin outside +-200 kHz +0.9975 MHz, 74.5 dB above median; rms 0.0496

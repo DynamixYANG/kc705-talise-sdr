@@ -1,0 +1,7 @@
+# 2026-12-26 merge of the GNU Radio thread's libkc705 changes (c889062) + PCIe default payload
+
+Reviewed: Convert.cpp SSE2 (one-channel SC16 <-> CF32), Stream.cpp Tx stop order (link closed before TX_CTRL=0), Soapy sensor value, Soapy 64 KB Rx default.
+- SSE2: same float operations as the scalar loops (multiply by 2^-15 / 2^15, clamp, add +-0.5, truncate), so results are identical; CS12 and multi-channel keep the generic loops. New test `Convert.SingleChannelCf32MatchesScalarReference` compares pack/unpack with the scalar definition for lengths 1..2000 (vector body + tail), edge values (+-0, +-0.5 LSB, saturation, +-1e9) and checks nothing is written past the end.
+- Tx stop order: closing the link while the Tx engine is still enabled lets queued H2C writes complete (their hang in io_destroy). Behaviour change for all transports; covered by existing tests, needs the board check the GNU Radio thread already plans.
+- Default RxStream payload: 8192 -> 65504 on PCIe (Stream.cpp, by transport kind; UDP stays 8192). The PCIe transport already defaulted to 65504 (`dma_payload`) but RxStream always passed 8192. One packet per C2H read, so 8 KB packets cap at about 75 MSPS (37000 reads/s); 64 KB packets match the stream-start fix of 0f6f842, which reads one packet per read. Cost: latency, 0.27 ms of samples at 61.44 MSPS; 65504 B = 16376 sc16 samples. Soapy keeps its own explicit default, `payload_bytes` still overrides.
+ctest 108/108. Not run on the board.

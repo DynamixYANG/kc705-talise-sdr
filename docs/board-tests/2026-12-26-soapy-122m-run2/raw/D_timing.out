@@ -1,0 +1,2 @@
+activateStream(rx) took 10.51 s; tx samples written before it returned: 1332346880
+RESULT rate=122.88 tx=True dur=3.00s samples=368672888 expected=368651367 ratio=1.00006 avg=122.887 MS/s overflows=0 other_errs={} tx_samples=1701117952 tx_errs={}

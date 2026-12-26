@@ -1,0 +1,1627 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KC705 FPGA 架构复盘与 2Rx 方案</title>
+<meta name="claude:search" content="KC705 + ADRV9008 FPGA 设计的架构复盘：系统框图、数据通路详图、时钟域、器件布局、资源和时序现状，以及为双路接收（2Rx）腾出资源的优化方案和任务清单。深蓝底色的技术报告，带大量手绘线框图和条形图。也可称为 FPGA 设计评审、架构评审、资源优化计划。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b1433;--bg2:#111d45;--ink:#eef1fb;--mute:#aab3d4;--line:#2a3870;--blue:#3b4fd8;--teal:#4fc1c6;--yel:#f7e463;--red:#e8452c;--dev:#ff6b4a;--pkt:#f7e463;--ui:#4fc1c6;--pcie:#8f9bff;--eth:#b6e36b;--cpu:#d9a6ff;--g1:#ffb0d0}
+:root[data-theme=light]{color-scheme:light;--bg:#f4f6fc;--bg2:#ffffff;--ink:#0b1433;--mute:#46507a;--line:#c9d0ea;--dev:#d23b1c;--pkt:#a88a00;--ui:#168a90;--pcie:#3b4fd8;--eth:#4a8a12;--cpu:#7a3fbf;--g1:#c2437a}
+@media (prefers-color-scheme:light){:root:not([data-theme]){color-scheme:light;--bg:#f4f6fc;--bg2:#ffffff;--ink:#0b1433;--mute:#46507a;--line:#c9d0ea;--dev:#d23b1c;--pkt:#a88a00;--ui:#168a90;--pcie:#3b4fd8;--eth:#4a8a12;--cpu:#7a3fbf;--g1:#c2437a}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Red Hat Text","PingFang SC","Noto Sans SC",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display","PingFang SC","Noto Sans SC",sans-serif;line-height:1.1;margin:0}
+h1{font-size:clamp(30px,5vw,50px);font-weight:800;max-width:22ch}
+h2{font-size:clamp(24px,3.2vw,34px);font-weight:800;margin:0 0 14px}
+h3{font-size:19px;margin:22px 0 8px}
+p,li{max-width:72ch}
+a{color:var(--teal)}
+main{max-width:1240px;margin:0 auto;padding:0 20px}
+section{padding:44px 0;border-top:1px solid var(--line)}
+header{padding:40px 0 28px}
+.lede{font-size:18px;color:var(--mute);max-width:68ch;margin:16px 0 0}
+.nav{display:flex;gap:18px;overflow-x:auto;padding:12px 0;font-size:14px;white-space:nowrap;border-top:1px solid var(--line)}
+.nav a{color:var(--mute);text-decoration:none;flex:none}.nav a:hover{color:var(--ink)}
+@media(min-width:900px){.nav{position:sticky;top:0;background:var(--bg);z-index:5}}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin:26px 0 0}
+.kpi{background:var(--bg);padding:14px 16px}
+.kpi b{display:block;font:800 32px/1.1 "Red Hat Display",sans-serif}
+.kpi span{font-size:13px;color:var(--mute)}
+.hot b{color:var(--red)}:root[data-theme=light] .hot b{color:#c0301a}
+.ok b{color:var(--teal)}
+figure{margin:22px 0}
+figcaption{font-size:14px;color:var(--mute);margin-top:8px;max-width:90ch}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.wide svg{min-width:980px}
+svg{display:block;width:100%;height:auto;font-family:"Red Hat Text","PingFang SC","Noto Sans SC",sans-serif}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13px;color:var(--mute);margin:8px 0}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.bars{display:grid;gap:10px;margin:14px 0}
+.bar{display:grid;grid-template-columns:minmax(110px,190px) 1fr 72px;gap:10px;align-items:center;font-size:14px}
+.track{height:18px;background:var(--bg2);border:1px solid var(--line);position:relative}
+.fill{height:100%}
+.mark{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink);opacity:.6}
+.stackbar{display:flex;height:34px;border:1px solid var(--line);margin:10px 0 6px}
+.stackbar div{height:100%;font-size:11px;line-height:34px;text-align:center;color:#0b1433;overflow:hidden;white-space:nowrap}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:12px 0}
+th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{color:var(--mute);font-weight:500}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px}
+.card{background:var(--bg2);border:1px solid var(--line);padding:16px 18px}
+.card h3{margin-top:0}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border:1px solid var(--line);border-radius:999px;color:var(--mute);margin-right:4px}
+.steps{counter-reset:s;list-style:none;padding:0;margin:14px 0}
+.steps li{counter-increment:s;position:relative;padding:10px 0 10px 46px;border-bottom:1px solid var(--line);max-width:none}
+.steps li::before{content:counter(s);position:absolute;left:0;top:10px;width:30px;height:30px;border-radius:50%;background:var(--teal);color:#0b1433;font-weight:700;text-align:center;line-height:30px}
+.note{font-size:13px;color:var(--mute)}
+code{font-size:.92em;overflow-wrap:anywhere}
+.dec{border-left:4px solid var(--yel);padding:4px 0 4px 14px;margin:10px 0}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.bar{grid-template-columns:96px 1fr 56px}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+
+<body>
+<main>
+<header>
+<h1>FPGA 架构复盘：先腾出 BRAM 和 slice，再放 2Rx</h1>
+<p class="lede">最新构建（T7）slice 用了 91 %、BRAM 90 %，时序还差 0.116–0.139 ns。一半的 BRAM 被两个跨时钟大 FIFO 占着，失败路径也出在它们的写使能上。slice 紧不是因为自研逻辑多：DDR 侧互联、ADI Tx 核里的 DDS 和 DBG 功率计三项就占了 37 k LUT、52 k 触发器，再加上寄存器控制集太碎。按下面的顺序做，2Rx 放得下，时序也有余量。</p>
+<div class="kpis">
+ <div class="kpi hot"><b>91.2 %</b><span>Slice 46,468 / 50,950</span></div>
+ <div class="kpi hot"><b>90.1 %</b><span>BRAM 401 / 445 块</span></div>
+ <div class="kpi hot"><b>−0.139 ns</b><span>WNS，17 个失败端点（dev / pkt）</span></div>
+ <div class="kpi"><b>56.8 %</b><span>LUT 115,847</span></div>
+ <div class="kpi ok"><b>52.3 %</b><span>DSP 439 / 840</span></div>
+ <div class="kpi ok"><b>39.6 %</b><span>触发器 161,465</span></div>
+</div>
+<p class="note">数据来源：host PC 上阶段 A（分支 (development branch, not published here)，提交 7108aa8）的实现结果：<code>~/kc705_builds/t7-rx-lane/</code> 的资源、时序报告，以及 2026-12-20 用 Vivado 只读打开布线后检查点导出的分层资源、控制集、时钟和全部单元位置（<code>arch-review/</code>）。没有启动构建，没有碰板子。</p>
+</header>
+</main>
+<nav class="nav" aria-label="章节"><div style="display:flex;gap:18px;padding:0 20px;max-width:1240px;margin:0 auto;width:100%">
+<a href="#system">系统总图</a><a href="#core">数据通路</a><a href="#clocks">时钟域</a><a href="#floor">布局</a><a href="#res">资源</a><a href="#timing">时序</a><a href="#opt">优化方案</a><a href="#rx2">2Rx 方案</a><a href="#plan">路线图</a></div></nav>
+<main>
+
+<section id="system">
+<h2>系统由三块组成：主机、FPGA、ADRV9008-2 卡</h2>
+<p>主机经 PCIe（主数据口）、SFP+ 10GbE 或 1GbE（控制口）连到 KC705。FPGA 里的 <b>dp_core</b> 是自研数据通路核心，一边接主机传输层，一边经 JESD204B 接 ADRV9008-2；DDR3 用来存 Tx 波形和 ORx 采集；MicroBlaze 跑固件 kc705-cfgd，通过 SPI 配置 Talise。</p>
+<div class="legend"><span><i style="background:var(--dev)"></i>dev_clk 245.76 MHz（JESD）</span><span><i style="background:var(--pkt)"></i>pkt_clk 250</span><span><i style="background:var(--ui)"></i>ui_clk 200（DDR3）</span><span><i style="background:var(--pcie)"></i>PCIe 250</span><span><i style="background:var(--eth)"></i>10GbE 156.25</span><span><i style="background:var(--g1)"></i>1GbE 125</span><span><i style="background:var(--cpu)"></i>MicroBlaze 100</span></div>
+<figure class="scroll wide"><svg viewBox="0 0 1200 660" role="img" aria-label="系统总图：主机通过 PCIe、10GbE、1GbE 连接 KC705 FPGA，FPGA 内的数据通路核心经 JESD204B 连接 ADRV9008-2 评估卡，并使用 DDR3 和 MicroBlaze">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker><marker id="ardev" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--dev)"/></marker><marker id="arpkt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--pkt)"/></marker><marker id="arui" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--ui)"/></marker><marker id="arpcie" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--pcie)"/></marker><marker id="areth" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--eth)"/></marker><marker id="arcpu" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--cpu)"/></marker><marker id="arg1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--g1)"/></marker><marker id="arred" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--red)"/></marker></defs>
+<rect x="16" y="40" width="190" height="560" rx="6" fill="var(--pcie)" fill-opacity="0.06" stroke="var(--pcie)" stroke-width="1.6"/>
+<text x="24" y="58" font-size="13" font-weight="700" fill="currentColor">主机 PC（host PC）</text>
+<text x="24" y="75" font-size="12" fill="currentColor" opacity=".88">Ubuntu 22.04</text>
+<rect x="28" y="92" width="166" height="66" rx="6" fill="var(--pcie)" fill-opacity="0.12" stroke="var(--pcie)" stroke-width="1.6"/>
+<text x="36" y="110" font-size="13" font-weight="700" fill="currentColor">Qt GUI</text>
+<text x="36" y="127" font-size="12" fill="currentColor" opacity=".88">页面：Tx / ORx / BIST</text>
+<rect x="28" y="174" width="166" height="66" rx="6" fill="var(--pcie)" fill-opacity="0.12" stroke="var(--pcie)" stroke-width="1.6"/>
+<text x="36" y="192" font-size="13" font-weight="700" fill="currentColor">kc705ctl · libkc705</text>
+<text x="36" y="209" font-size="12" fill="currentColor" opacity=".88">寄存器、突发、采集</text>
+<rect x="28" y="256" width="166" height="66" rx="6" fill="var(--pcie)" fill-opacity="0.12" stroke="var(--pcie)" stroke-width="1.6"/>
+<text x="36" y="274" font-size="13" font-weight="700" fill="currentColor">SoapySDR 模块</text>
+<text x="36" y="291" font-size="12" fill="currentColor" opacity=".88">GNU Radio / gqrx</text>
+<rect x="28" y="338" width="166" height="66" rx="6" fill="var(--pcie)" fill-opacity="0.12" stroke="var(--pcie)" stroke-width="1.6"/>
+<text x="36" y="356" font-size="13" font-weight="700" fill="currentColor">XDMA 驱动</text>
+<text x="36" y="373" font-size="12" fill="currentColor" opacity=".88">/dev/xdma0_h2c/c2h</text>
+<rect x="28" y="420" width="166" height="66" rx="6" fill="var(--pcie)" fill-opacity="0.12" stroke="var(--pcie)" stroke-width="1.6"/>
+<text x="36" y="438" font-size="13" font-weight="700" fill="currentColor">UDP 套接字</text>
+<text x="36" y="455" font-size="12" fill="currentColor" opacity=".88">10GbE / 1GbE</text>
+<rect x="28" y="502" width="166" height="66" rx="6" fill="var(--pcie)" fill-opacity="0.12" stroke="var(--pcie)" stroke-width="1.6"/>
+<text x="36" y="520" font-size="13" font-weight="700" fill="currentColor">串口终端</text>
+<text x="36" y="537" font-size="12" fill="currentColor" opacity=".88">/dev/ttyUSB1</text>
+<rect x="236" y="16" width="712" height="628" rx="10" fill="none" stroke="currentColor" stroke-width="2"/>
+<text x="250" y="38" font-size="15" text-anchor="start" font-weight="700" fill="currentColor" opacity="0.9">FPGA XC7K325T-2（KC705 板）</text>
+<rect x="256" y="56" width="160" height="112" rx="6" fill="var(--pcie)" fill-opacity="0.14" stroke="var(--pcie)" stroke-width="1.6"/>
+<text x="264" y="74" font-size="13" font-weight="700" fill="currentColor">XDMA</text>
+<text x="264" y="91" font-size="11" fill="currentColor" opacity=".88">PCIe 硬核 Gen2</text>
+<text x="264" y="106" font-size="11" fill="currentColor" opacity=".88">核配置 x8，实际 x4</text>
+<text x="264" y="121" font-size="11" fill="currentColor" opacity=".88">H2C/C2H 各 2 通道</text>
+<text x="264" y="136" font-size="11" fill="currentColor" opacity=".88">BAR → AXI-Lite 主</text>
+<text x="264" y="151" font-size="11" fill="currentColor" opacity=".88">userclk2 250 MHz</text>
+<rect x="256" y="182" width="160" height="84" rx="6" fill="var(--eth)" fill-opacity="0.14" stroke="var(--eth)" stroke-width="1.6"/>
+<text x="264" y="200" font-size="13" font-weight="700" fill="currentColor">10G SFP+ 口</text>
+<text x="264" y="217" font-size="11" fill="currentColor" opacity=".88">PCS/PMA + MAC</text>
+<text x="264" y="232" font-size="11" fill="currentColor" opacity=".88">UDP 数据 + 控制</text>
+<text x="264" y="247" font-size="11" fill="currentColor" opacity=".88">156.25 MHz</text>
+<rect x="256" y="280" width="160" height="84" rx="6" fill="var(--g1)" fill-opacity="0.14" stroke="var(--g1)" stroke-width="1.6"/>
+<text x="264" y="298" font-size="13" font-weight="700" fill="currentColor">1GbE RJ45 口</text>
+<text x="264" y="315" font-size="11" fill="currentColor" opacity=".88">GMII MAC + UDP</text>
+<text x="264" y="330" font-size="11" fill="currentColor" opacity=".88">控制 + CFG，静态 IP</text>
+<text x="264" y="345" font-size="11" fill="currentColor" opacity=".88">125 MHz</text>
+<rect x="256" y="378" width="160" height="84" rx="6" fill="var(--cpu)" fill-opacity="0.14" stroke="var(--cpu)" stroke-width="1.6"/>
+<text x="264" y="396" font-size="13" font-weight="700" fill="currentColor">SmartConnect</text>
+<text x="264" y="413" font-size="11" fill="currentColor" opacity=".88">控制总线 4 主 7 从</text>
+<text x="264" y="428" font-size="11" fill="currentColor" opacity=".88">寄存器 + JESD 核</text>
+<text x="264" y="443" font-size="11" fill="currentColor" opacity=".88">100 MHz</text>
+<rect x="256" y="476" width="160" height="150" rx="6" fill="var(--cpu)" fill-opacity="0.14" stroke="var(--cpu)" stroke-width="1.6"/>
+<text x="264" y="494" font-size="13" font-weight="700" fill="currentColor">MicroBlaze</text>
+<text x="264" y="511" font-size="11" fill="currentColor" opacity=".88">固件 kc705-cfgd</text>
+<text x="264" y="526" font-size="11" fill="currentColor" opacity=".88">Talise API（SPI）</text>
+<text x="264" y="541" font-size="11" fill="currentColor" opacity=".88">UART · IIC · GPIO</text>
+<text x="264" y="556" font-size="11" fill="currentColor" opacity=".88">PMBus · XADC</text>
+<text x="264" y="571" font-size="11" fill="currentColor" opacity=".88">MON 存储写口</text>
+<text x="264" y="586" font-size="11" fill="currentColor" opacity=".88">100 MHz</text>
+<rect x="446" y="56" width="330" height="406" rx="6" fill="var(--dev)" fill-opacity="0.05" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="454" y="74" font-size="13" font-weight="700" fill="currentColor">dp_core 数据通路核心（自研 RTL）</text>
+<rect x="458" y="82" width="306" height="46" rx="6" fill="var(--pkt)" fill-opacity="0.16" stroke="var(--pkt)" stroke-width="1.6"/>
+<text x="466" y="100" font-size="12" font-weight="700" fill="currentColor">寄存器 kc705_regs</text>
+<text x="466" y="117" font-size="11" fill="currentColor" opacity=".88">128 KB 窗口，三方共享 · pkt 250</text>
+<rect x="458" y="135" width="306" height="46" rx="6" fill="var(--pkt)" fill-opacity="0.16" stroke="var(--pkt)" stroke-width="1.6"/>
+<text x="466" y="153" font-size="12" font-weight="700" fill="currentColor">传输选择 + 信用</text>
+<text x="466" y="170" font-size="11" fill="currentColor" opacity=".88">PCIe / SFP 二选一 · credit_gen</text>
+<rect x="458" y="188" width="306" height="46" rx="6" fill="var(--dev)" fill-opacity="0.16" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="466" y="206" font-size="12" font-weight="700" fill="currentColor">Tx 通路</text>
+<text x="466" y="223" font-size="11" fill="currentColor" opacity=".88">解包 → 源选择 → 插值 → DAC</text>
+<rect x="458" y="241" width="306" height="46" rx="6" fill="var(--dev)" fill-opacity="0.16" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="466" y="259" font-size="12" font-weight="700" fill="currentColor">ORx 通路</text>
+<text x="466" y="276" font-size="11" fill="currentColor" opacity=".88">ADC → 抽取 → 分包（512 KB FIFO）</text>
+<rect x="458" y="294" width="306" height="46" rx="6" fill="var(--dev)" fill-opacity="0.16" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="466" y="312" font-size="12" font-weight="700" fill="currentColor">DBG 测量</text>
+<text x="466" y="329" font-size="11" fill="currentColor" opacity=".88">抽头 · 环回 · 功率计 · GPMON</text>
+<rect x="458" y="347" width="306" height="46" rx="6" fill="var(--ui)" fill-opacity="0.16" stroke="var(--ui)" stroke-width="1.6"/>
+<text x="466" y="365" font-size="12" font-weight="700" fill="currentColor">突发引擎 TX + RX</text>
+<text x="466" y="382" font-size="11" fill="currentColor" opacity=".88">DDR3 回放 / 采集 · dev ↔ ui</text>
+<rect x="458" y="400" width="306" height="46" rx="6" fill="var(--pkt)" fill-opacity="0.16" stroke="var(--pkt)" stroke-width="1.6"/>
+<text x="466" y="418" font-size="12" font-weight="700" fill="currentColor">CFG 通道</text>
+<text x="466" y="435" font-size="11" fill="currentColor" opacity=".88">大块装载 / 部分回读</text>
+<rect x="446" y="476" width="330" height="150" rx="6" fill="var(--ui)" fill-opacity="0.14" stroke="var(--ui)" stroke-width="1.6"/>
+<text x="454" y="494" font-size="13" font-weight="700" fill="currentColor">DDR3 子系统</text>
+<text x="454" y="511" font-size="11" fill="currentColor" opacity=".88">AXI 互联（512 bit）</text>
+<text x="454" y="526" font-size="11" fill="currentColor" opacity=".88">主口：MicroBlaze、突发 TX、突发 RX（T7）</text>
+<text x="454" y="541" font-size="11" fill="currentColor" opacity=".88">MIG 控制器 · DDR3-1600 64 bit</text>
+<text x="454" y="556" font-size="11" fill="currentColor" opacity=".88">ui_clk 200 MHz · 峰值 12.8 GB/s</text>
+<rect x="800" y="56" width="134" height="300" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="808" y="74" font-size="13" font-weight="700" fill="currentColor">JESD204B</text>
+<text x="808" y="91" font-size="11" fill="currentColor" opacity=".88">Tx：deframer A</text>
+<text x="808" y="106" font-size="11" fill="currentColor" opacity=".88">L=4 M=4 F=2</text>
+<text x="808" y="121" font-size="11" fill="currentColor" opacity=".88">ORx：framer B</text>
+<text x="808" y="136" font-size="11" fill="currentColor" opacity=".88">L=2 M=2 F=2</text>
+<text x="808" y="151" font-size="11" fill="currentColor" opacity=".88">TPL 核 ×2</text>
+<text x="808" y="166" font-size="11" fill="currentColor" opacity=".88">GTX QPLL</text>
+<text x="808" y="181" font-size="11" fill="currentColor" opacity=".88">9.8304 Gb/s/lane</text>
+<text x="808" y="196" font-size="11" fill="currentColor" opacity=".88">axi_clkgen：</text>
+<text x="808" y="211" font-size="11" fill="currentColor" opacity=".88">dev_clk 245.76 MHz</text>
+<text x="808" y="226" font-size="11" fill="currentColor" opacity=".88">每时钟 2 样点</text>
+<rect x="800" y="372" width="134" height="90" rx="6" fill="var(--cpu)" fill-opacity="0.14" stroke="var(--cpu)" stroke-width="1.6"/>
+<text x="808" y="390" font-size="13" font-weight="700" fill="currentColor">SPI / GPIO</text>
+<text x="808" y="407" font-size="11" fill="currentColor" opacity=".88">Talise SPI</text>
+<text x="808" y="422" font-size="11" fill="currentColor" opacity=".88">AD9528 SPI</text>
+<text x="808" y="437" font-size="11" fill="currentColor" opacity=".88">TX/ORx 使能脚</text>
+<text x="808" y="452" font-size="11" fill="currentColor" opacity=".88">GPIO 0-18</text>
+<rect x="976" y="40" width="206" height="330" rx="6" fill="var(--dev)" fill-opacity="0.06" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="984" y="58" font-size="13" font-weight="700" fill="currentColor">ADRV9008-2 评估卡</text>
+<text x="984" y="75" font-size="12" fill="currentColor" opacity=".88">FMC HPC，DP0-3 四条 lane</text>
+<rect x="988" y="94" width="182" height="58" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="996" y="112" font-size="13" font-weight="700" fill="currentColor">Tx1 / Tx2</text>
+<text x="996" y="129" font-size="11" fill="currentColor" opacity=".88">DAC，带宽 400 MHz</text>
+<rect x="988" y="160" width="182" height="58" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="996" y="178" font-size="13" font-weight="700" fill="currentColor">ORx1 / ORx2</text>
+<text x="996" y="195" font-size="11" fill="currentColor" opacity=".88">同一时刻只开一路</text>
+<rect x="988" y="226" width="182" height="58" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="996" y="244" font-size="13" font-weight="700" fill="currentColor">AD9528 时钟</text>
+<text x="996" y="261" font-size="11" fill="currentColor" opacity=".88">GBTCLK1 245.76 MHz + SYSREF</text>
+<rect x="988" y="292" width="182" height="66" rx="6" fill="var(--cpu)" fill-opacity="0.14" stroke="var(--cpu)" stroke-width="1.6"/>
+<text x="996" y="310" font-size="13" font-weight="700" fill="currentColor">Talise 控制</text>
+<text x="996" y="327" font-size="11" fill="currentColor" opacity=".88">SPI 寄存器、19 根 GPIO</text>
+<text x="996" y="342" font-size="11" fill="currentColor" opacity=".88">AuxADC 等</text>
+<rect x="976" y="476" width="206" height="64" rx="6" fill="var(--ui)" fill-opacity="0.14" stroke="var(--ui)" stroke-width="1.6"/>
+<text x="984" y="494" font-size="13" font-weight="700" fill="currentColor">DDR3 SODIMM 1 GB</text>
+<text x="984" y="511" font-size="11" fill="currentColor" opacity=".88">突发区 960 MiB @0x8400_0000</text>
+<rect x="976" y="556" width="206" height="70" rx="6" fill="var(--cpu)" fill-opacity="0.14" stroke="var(--cpu)" stroke-width="1.6"/>
+<text x="984" y="574" font-size="13" font-weight="700" fill="currentColor">BPI 闪存 128 MB</text>
+<text x="984" y="591" font-size="11" fill="currentColor" opacity=".88">比特流 + 固件 ELF</text>
+<text x="984" y="606" font-size="11" fill="currentColor" opacity=".88">上电自动加载</text>
+<polyline points="206,112 256,112" fill="none" stroke="var(--pcie)" stroke-width="3" marker-end="url(#arpcie)" marker-start="url(#arpcie)"/>
+<text x="231" y="104" font-size="11" text-anchor="middle" fill="currentColor" opacity=".85">PCIe</text>
+<polyline points="206,224 256,224" fill="none" stroke="var(--eth)" stroke-width="2.4" marker-end="url(#areth)" marker-start="url(#areth)"/>
+<text x="231" y="216" font-size="11" text-anchor="middle" fill="currentColor" opacity=".85">SFP+</text>
+<polyline points="206,322 256,322" fill="none" stroke="var(--g1)" stroke-width="2" marker-end="url(#arg1)" marker-start="url(#arg1)"/>
+<text x="231" y="314" font-size="11" text-anchor="middle" fill="currentColor" opacity=".85">RJ45</text>
+<polyline points="206,560 256,560" fill="none" stroke="var(--cpu)" stroke-width="1.6" marker-end="url(#arcpu)" marker-start="url(#arcpu)"/>
+<text x="231" y="552" font-size="11" text-anchor="middle" fill="currentColor" opacity=".85">UART</text>
+<polyline points="416,100 458,100" fill="none" stroke="var(--pcie)" stroke-width="1.6" marker-end="url(#arpcie)" marker-start="url(#arpcie)"/>
+<polyline points="416,210 446,210 446,155 458,155" fill="none" stroke="var(--eth)" stroke-width="1.6" marker-end="url(#areth)" marker-start="url(#areth)"/>
+<polyline points="416,320 440,320 440,160" fill="none" stroke="var(--g1)" stroke-width="1.6" marker-end="url(#arg1)"/>
+<polyline points="416,420 452,420 452,110 458,110" fill="none" stroke="var(--cpu)" stroke-width="1.6" marker-end="url(#arcpu)"/>
+<text x="430" y="440" font-size="10" text-anchor="middle" fill="currentColor" opacity=".85">AXI-Lite</text>
+<polyline points="336,476 336,462" fill="none" stroke="var(--cpu)" stroke-width="1.6" marker-end="url(#arcpu)"/>
+<polyline points="416,560 446,560" fill="none" stroke="var(--cpu)" stroke-width="1.6" marker-end="url(#arcpu)" marker-start="url(#arcpu)"/>
+<polyline points="764,210 800,210" fill="none" stroke="var(--dev)" stroke-width="2.4" marker-end="url(#ardev)"/>
+<polyline points="800,260 764,260" fill="none" stroke="var(--dev)" stroke-width="2.4" marker-end="url(#ardev)"/>
+<polyline points="610,400 610,476" fill="none" stroke="var(--ui)" stroke-width="2.4" marker-end="url(#arui)" marker-start="url(#arui)"/>
+<text x="650" y="470" font-size="10" text-anchor="middle" fill="currentColor" opacity=".85">512 bit AXI</text>
+<polyline points="416,600 430,600 430,640 860,640 860,462" fill="none" stroke="var(--cpu)" stroke-width="1.6" marker-end="url(#arcpu)"/>
+<text x="640" y="634" font-size="10" text-anchor="middle" fill="currentColor" opacity=".85">SPI / GPIO</text>
+<polyline points="934,200 976,200" fill="none" stroke="var(--dev)" stroke-width="3" marker-end="url(#ardev)" marker-start="url(#ardev)"/>
+<text x="955" y="190" font-size="10" text-anchor="middle" font-weight="400" fill="currentColor" opacity="0.9">JESD</text>
+<polyline points="934,415 960,415 960,325 988,325" fill="none" stroke="var(--cpu)" stroke-width="1.6" marker-end="url(#arcpu)" marker-start="url(#arcpu)"/>
+<polyline points="988,255 948,255 948,340 934,340" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<polyline points="776,551 976,508" fill="none" stroke="var(--ui)" stroke-width="2.4" marker-end="url(#arui)" marker-start="url(#arui)"/>
+<text x="880" y="520" font-size="10" text-anchor="middle" fill="currentColor" opacity=".85">DDR3 总线</text>
+</svg><figcaption>图 1　系统总图。颜色 = 时钟域，箭头 = 数据方向。PCIe 核按 x8 生成，但主机槽实际训练成 Gen2 x4。手机上可左右滑动。</figcaption></figure>
+</section>
+
+<section id="core">
+<h2>数据通路：Tx 和 ORx 各过两次跨时钟，深度全靠 BRAM</h2>
+<p>Tx：主机包进 H2C，经 transport_mux 进 tx_engine，在 256 KB 异步 FIFO 里从 pkt 域跨到 dev 域，按时间戳释放，再经源选择、解包、插值送 DAC。ORx 方向相反，在 orx_packetizer 的 512 KB 异步 FIFO 里从 dev 跨到 pkt。DDR3 回放和采集走两个突发引擎（T7 起 TX、RX 各一个），每个在 dev 和 ui 之间有两个 32 KB FIFO。</p>
+<figure class="scroll wide"><svg viewBox="0 0 1420 900" role="img" aria-label="dp_core 数据通路详图：Tx 从主机流到 DAC，ORx 从 ADC 到主机流，突发引擎经 DDR3 回放和采集，按时钟域分色，跨时钟 FIFO 骑在域边界上">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker><marker id="ardev" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--dev)"/></marker><marker id="arpkt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--pkt)"/></marker><marker id="arui" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--ui)"/></marker><marker id="arpcie" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--pcie)"/></marker><marker id="areth" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--eth)"/></marker><marker id="arcpu" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--cpu)"/></marker><marker id="arg1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--g1)"/></marker><marker id="arred" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--red)"/></marker></defs>
+<rect x="10" y="40" width="150" height="560" fill="var(--pcie)" fill-opacity=".06" stroke="var(--pcie)" stroke-opacity=".5" stroke-dasharray="2 4"/>
+<text x="18" y="56" font-size="12" font-weight="700" fill="var(--pcie)">PCIe userclk2 250</text>
+<rect x="160" y="40" width="380" height="640" fill="var(--pkt)" fill-opacity=".06" stroke="var(--pkt)" stroke-opacity=".5" stroke-dasharray="2 4"/>
+<text x="168" y="56" font-size="12" font-weight="700" fill="var(--pkt)">pkt_clk 250 MHz</text>
+<rect x="540" y="40" width="640" height="640" fill="var(--dev)" fill-opacity=".06" stroke="var(--dev)" stroke-opacity=".5" stroke-dasharray="2 4"/>
+<text x="548" y="56" font-size="12" font-weight="700" fill="var(--dev)">dev_clk 245.76 MHz（JESD 器件时钟）</text>
+<rect x="1180" y="40" width="230" height="560" fill="var(--dev)" fill-opacity=".06" stroke="var(--dev)" stroke-opacity=".5" stroke-dasharray="2 4"/>
+<text x="1188" y="56" font-size="12" font-weight="700" fill="var(--dev)">JESD / ADRV9008 卡</text>
+<rect x="160" y="690" width="1020" height="200" fill="var(--ui)" fill-opacity=".06" stroke="var(--ui)" stroke-opacity=".5" stroke-dasharray="2 4"/>
+<text x="168" y="706" font-size="12" font-weight="700" fill="var(--ui)">ui_clk 200 MHz（MIG）</text>
+<text x="20" y="76" font-size="15" text-anchor="start" font-weight="700" fill="var(--dev)" opacity="0.9">Tx</text>
+<rect x="24" y="90" width="120" height="70" rx="6" fill="var(--pcie)" fill-opacity="0.14" stroke="var(--pcie)" stroke-width="1.6"/>
+<text x="32" y="108" font-size="13" font-weight="700" fill="currentColor">XDMA H2C</text>
+<text x="32" y="125" font-size="11" fill="currentColor" opacity=".88">通道 0：数据</text>
+<text x="32" y="140" font-size="11" fill="currentColor" opacity=".88">通道 1：CFG</text>
+<rect x="112" y="176" width="96" height="58" rx="6" fill="var(--pcie)" fill-opacity="0.28" stroke="var(--pcie)" stroke-width="1.6"/>
+<text x="120" y="194" font-size="13" font-weight="700" fill="currentColor">u_h2c</text>
+<text x="120" y="211" font-size="11" fill="currentColor" opacity=".88">异步 FIFO</text>
+<text x="120" y="226" font-size="11" fill="currentColor" opacity=".88">64 KB</text>
+<rect x="226" y="90" width="96" height="300" rx="6" fill="var(--pkt)" fill-opacity="0.14" stroke="var(--pkt)" stroke-width="1.6"/>
+<text x="234" y="108" font-size="13" font-weight="700" fill="currentColor">transport</text>
+<text x="234" y="125" font-size="11" fill="currentColor" opacity=".88">_mux</text>
+<text x="234" y="140" font-size="11" fill="currentColor" opacity=".88"></text>
+<text x="234" y="155" font-size="11" fill="currentColor" opacity=".88">PCIe /</text>
+<text x="234" y="170" font-size="11" fill="currentColor" opacity=".88">SFP</text>
+<text x="234" y="185" font-size="11" fill="currentColor" opacity=".88">二选一</text>
+<text x="234" y="200" font-size="11" fill="currentColor" opacity=".88"></text>
+<text x="234" y="215" font-size="11" fill="currentColor" opacity=".88">空闲时</text>
+<text x="234" y="230" font-size="11" fill="currentColor" opacity=".88">才切换</text>
+<rect x="470" y="88" width="150" height="110" rx="6" fill="var(--red)" fill-opacity="0.18" stroke="var(--red)" stroke-width="3.2"/>
+<text x="478" y="106" font-size="13" font-weight="700" fill="currentColor">tx_engine</text>
+<text x="478" y="123" font-size="11" fill="currentColor" opacity=".88">解析包头、时间戳</text>
+<text x="478" y="138" font-size="11" fill="currentColor" opacity=".88">头 FIFO 256×136</text>
+<text x="478" y="153" font-size="11" fill="currentColor" opacity=".88">载荷 FIFO 256 KB</text>
+<text x="478" y="168" font-size="11" fill="currentColor" opacity=".88">= 64 RAMB36</text>
+<text x="478" y="183" font-size="11" fill="currentColor" opacity=".88">pkt → dev</text>
+<rect x="650" y="88" width="100" height="86" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="658" y="106" font-size="13" font-weight="700" fill="currentColor">iq_split</text>
+<text x="658" y="123" font-size="11" fill="currentColor" opacity=".88">TX.SRC_SEL</text>
+<text x="658" y="138" font-size="11" fill="currentColor" opacity=".88">每通道：主机</text>
+<text x="658" y="153" font-size="11" fill="currentColor" opacity=".88">或 DDR 回放</text>
+<rect x="770" y="88" width="100" height="86" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="778" y="106" font-size="13" font-weight="700" fill="currentColor">iq_unpack</text>
+<text x="778" y="123" font-size="11" fill="currentColor" opacity=".88">CHAN_MASK</text>
+<text x="778" y="138" font-size="11" fill="currentColor" opacity=".88">1/2 通道</text>
+<text x="778" y="153" font-size="11" fill="currentColor" opacity=".88">4 样点对齐</text>
+<rect x="890" y="88" width="120" height="86" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="898" y="106" font-size="13" font-weight="700" fill="currentColor">tx_interp</text>
+<text x="898" y="123" font-size="11" fill="currentColor" opacity=".88">×1 ×2 ×4 ×8</text>
+<text x="898" y="138" font-size="11" fill="currentColor" opacity=".88">半带 39 抽头</text>
+<text x="898" y="153" font-size="11" fill="currentColor" opacity=".88">2 通道 · DSP</text>
+<rect x="1030" y="88" width="130" height="86" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="1038" y="106" font-size="13" font-weight="700" fill="currentColor">DAC 选择</text>
+<text x="1038" y="123" font-size="11" fill="currentColor" opacity=".88">环回 A（dev）</text>
+<text x="1038" y="138" font-size="11" fill="currentColor" opacity=".88">置零</text>
+<text x="1038" y="153" font-size="11" fill="currentColor" opacity=".88">时间对齐 tx_dly</text>
+<rect x="1200" y="88" width="196" height="96" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="1208" y="106" font-size="13" font-weight="700" fill="currentColor">TPL + JESD Tx</text>
+<text x="1208" y="123" font-size="11" fill="currentColor" opacity=".88">deframer A，L=4 M=4</text>
+<text x="1208" y="138" font-size="11" fill="currentColor" opacity=".88">4 条 GTX lane</text>
+<text x="1208" y="153" font-size="11" fill="currentColor" opacity=".88">→ Tx1 / Tx2 DAC</text>
+<polyline points="84,160 84,205 112,205" fill="none" stroke="var(--pcie)" stroke-width="1.6" marker-end="url(#arpcie)"/>
+<polyline points="208,205 226,205" fill="none" stroke="var(--pcie)" stroke-width="1.6" marker-end="url(#arpcie)"/>
+<polyline points="322,120 470,120" fill="none" stroke="var(--pkt)" stroke-width="1.6" marker-end="url(#arpkt)"/>
+<text x="396" y="112" font-size="11" text-anchor="middle" fill="currentColor" opacity=".85">Tx 数据包</text>
+<polyline points="620,120 650,120" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<polyline points="750,120 770,120" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<polyline points="870,120 890,120" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<polyline points="1010,120 1030,120" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<polyline points="1160,120 1200,120" fill="none" stroke="var(--dev)" stroke-width="2.4" marker-end="url(#ardev)"/>
+<text x="1180" y="110" font-size="10" text-anchor="middle" fill="currentColor" opacity=".85">128 bit/时钟</text>
+<rect x="338" y="206" width="120" height="60" rx="6" fill="var(--pkt)" fill-opacity="0.14" stroke="var(--pkt)" stroke-width="1.6"/>
+<text x="346" y="224" font-size="13" font-weight="700" fill="currentColor">credit_gen</text>
+<text x="346" y="241" font-size="11" fill="currentColor" opacity=".88">Tx 流控信用包</text>
+<text x="346" y="256" font-size="11" fill="currentColor" opacity=".88">按 FIFO 余量</text>
+<polyline points="470,175 420,175 420,206" fill="none" stroke="var(--pkt)" stroke-width="1.6" marker-end="url(#arpkt)"/>
+<text x="452" y="194" font-size="10" text-anchor="middle" fill="currentColor" opacity=".85">FIFO 水位</text>
+<text x="20" y="286" font-size="15" text-anchor="start" font-weight="700" fill="var(--dev)" opacity="0.9">ORx</text>
+<rect x="1200" y="300" width="196" height="96" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="1208" y="318" font-size="13" font-weight="700" fill="currentColor">JESD ORx + TPL</text>
+<text x="1208" y="335" font-size="11" fill="currentColor" opacity=".88">framer B，L=2 M=2</text>
+<text x="1208" y="350" font-size="11" fill="currentColor" opacity=".88">2 条 GTX lane</text>
+<text x="1208" y="365" font-size="11" fill="currentColor" opacity=".88">← ORx1 或 ORx2 ADC</text>
+<rect x="1030" y="300" width="130" height="86" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="1038" y="318" font-size="13" font-weight="700" fill="currentColor">ORX.SRC 选择</text>
+<text x="1038" y="335" font-size="11" fill="currentColor" opacity=".88">0 JESD</text>
+<text x="1038" y="350" font-size="11" fill="currentColor" opacity=".88">1 斜坡</text>
+<text x="1038" y="365" font-size="11" fill="currentColor" opacity=".88">2 Tx 数字环回</text>
+<rect x="890" y="290" width="120" height="52" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="898" y="308" font-size="13" font-weight="700" fill="currentColor">iq_pack ×1</text>
+<text x="898" y="325" font-size="11" fill="currentColor" opacity=".88">1/2 通道打包</text>
+<rect x="890" y="350" width="120" height="64" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="898" y="368" font-size="13" font-weight="700" fill="currentColor">orx_decim</text>
+<text x="898" y="385" font-size="11" fill="currentColor" opacity=".88">/2 /4 /8 半带</text>
+<text x="898" y="400" font-size="11" fill="currentColor" opacity=".88">只有 slot 0</text>
+<rect x="790" y="318" width="74" height="56" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="798" y="336" font-size="13" font-weight="700" fill="currentColor">打拍</text>
+<text x="798" y="353" font-size="10" fill="currentColor" opacity=".88">数据+时间</text>
+<text x="798" y="367" font-size="10" fill="currentColor" opacity=".88">64 bit</text>
+<rect x="470" y="290" width="160" height="120" rx="6" fill="var(--red)" fill-opacity="0.18" stroke="var(--red)" stroke-width="3.2"/>
+<text x="478" y="308" font-size="13" font-weight="700" fill="currentColor">orx_packetizer</text>
+<text x="478" y="325" font-size="11" fill="currentColor" opacity=".88">分包、加时间戳</text>
+<text x="478" y="340" font-size="11" fill="currentColor" opacity=".88">载荷 FIFO 512 KB</text>
+<text x="478" y="355" font-size="11" fill="currentColor" opacity=".88">= 128 RAMB36</text>
+<text x="478" y="370" font-size="11" fill="currentColor" opacity=".88">头 FIFO 512</text>
+<text x="478" y="385" font-size="11" fill="currentColor" opacity=".88">dev → pkt（时序最差）</text>
+<rect x="338" y="300" width="110" height="74" rx="6" fill="var(--pkt)" fill-opacity="0.14" stroke="var(--pkt)" stroke-width="1.6"/>
+<text x="346" y="318" font-size="13" font-weight="700" fill="currentColor">u_merge</text>
+<text x="346" y="335" font-size="11" fill="currentColor" opacity=".88">ORx 包 +</text>
+<text x="346" y="350" font-size="11" fill="currentColor" opacity=".88">信用包 仲裁</text>
+<rect x="112" y="330" width="96" height="58" rx="6" fill="var(--pcie)" fill-opacity="0.28" stroke="var(--pcie)" stroke-width="1.6"/>
+<text x="120" y="348" font-size="13" font-weight="700" fill="currentColor">u_c2h</text>
+<text x="120" y="365" font-size="11" fill="currentColor" opacity=".88">异步 FIFO</text>
+<text x="120" y="380" font-size="11" fill="currentColor" opacity=".88">64 KB</text>
+<rect x="24" y="420" width="120" height="70" rx="6" fill="var(--pcie)" fill-opacity="0.14" stroke="var(--pcie)" stroke-width="1.6"/>
+<text x="32" y="438" font-size="13" font-weight="700" fill="currentColor">XDMA C2H</text>
+<text x="32" y="455" font-size="11" fill="currentColor" opacity=".88">通道 0：数据</text>
+<text x="32" y="470" font-size="11" fill="currentColor" opacity=".88">通道 1：CFG</text>
+<polyline points="1200,345 1160,345" fill="none" stroke="var(--dev)" stroke-width="2.4" marker-end="url(#ardev)"/>
+<polyline points="1030,330 1010,316" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<polyline points="1030,360 1010,380" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<polyline points="890,316 864,340" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<polyline points="890,380 864,356" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<polyline points="790,346 630,346" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<text x="710" y="338" font-size="10" text-anchor="middle" fill="currentColor" opacity=".85">pk_data + pk_t</text>
+<polyline points="470,337 448,337" fill="none" stroke="var(--pkt)" stroke-width="1.6" marker-end="url(#arpkt)"/>
+<polyline points="398,266 398,300" fill="none" stroke="var(--pkt)" stroke-width="1.6" marker-end="url(#arpkt)"/>
+<polyline points="338,337 322,337" fill="none" stroke="var(--pkt)" stroke-width="1.6" marker-end="url(#arpkt)"/>
+<polyline points="226,360 208,360" fill="none" stroke="var(--pcie)" stroke-width="1.6" marker-end="url(#arpcie)"/>
+<polyline points="112,375 84,375 84,420" fill="none" stroke="var(--pcie)" stroke-width="1.6" marker-end="url(#arpcie)"/>
+<rect x="170" y="420" width="150" height="74" rx="6" fill="var(--eth)" fill-opacity="0.14" stroke="var(--eth)" stroke-width="1.6"/>
+<text x="178" y="438" font-size="13" font-weight="700" fill="currentColor">udp_xport ×2</text>
+<text x="178" y="455" font-size="11" fill="currentColor" opacity=".88">10G：eth 156.25</text>
+<text x="178" y="470" font-size="11" fill="currentColor" opacity=".88">1G：125 MHz</text>
+<text x="178" y="485" font-size="11" fill="currentColor" opacity=".88">FIFO 约 40 RAMB36</text>
+<polyline points="274,420 274,390" fill="none" stroke="var(--eth)" stroke-width="1.6" marker-end="url(#areth)" marker-start="url(#areth)"/>
+<text x="300" y="410" font-size="10" text-anchor="middle" fill="currentColor" opacity=".85">SFP 数据</text>
+<rect x="170" y="510" width="250" height="96" rx="6" fill="var(--pkt)" fill-opacity="0.14" stroke="var(--pkt)" stroke-width="1.6"/>
+<text x="178" y="528" font-size="13" font-weight="700" fill="currentColor">kc705_regs</text>
+<text x="178" y="545" font-size="11" fill="currentColor" opacity=".88">SYS TX ORX BURST DBG MON CFG</text>
+<text x="178" y="560" font-size="11" fill="currentColor" opacity=".88">读多路选择已打拍</text>
+<text x="178" y="575" font-size="11" fill="currentColor" opacity=".88">← SmartConnect AXI-Lite</text>
+<rect x="170" y="618" width="250" height="56" rx="6" fill="var(--pkt)" fill-opacity="0.14" stroke="var(--pkt)" stroke-width="1.6"/>
+<text x="178" y="636" font-size="13" font-weight="700" fill="currentColor">cfg_chan</text>
+<text x="178" y="653" font-size="11" fill="currentColor" opacity=".88">XDMA 通道 1 / UDP 49707：大块装载、部分回读</text>
+<rect x="436" y="510" width="96" height="164" rx="6" fill="var(--pkt)" fill-opacity="0.24" stroke="var(--pkt)" stroke-width="1.6"/>
+<text x="444" y="528" font-size="13" font-weight="700" fill="currentColor">CDC</text>
+<text x="444" y="545" font-size="11" fill="currentColor" opacity=".88">cdc_bits</text>
+<text x="444" y="560" font-size="11" fill="currentColor" opacity=".88">约 500 位</text>
+<text x="444" y="575" font-size="11" fill="currentColor" opacity=".88">配置总线</text>
+<text x="444" y="590" font-size="11" fill="currentColor" opacity=".88">→ dev</text>
+<text x="444" y="605" font-size="11" fill="currentColor" opacity=".88"></text>
+<text x="444" y="620" font-size="11" fill="currentColor" opacity=".88">snapshot</text>
+<text x="444" y="635" font-size="11" fill="currentColor" opacity=".88">count ←</text>
+<text x="444" y="650" font-size="11" fill="currentColor" opacity=".88">状态计数</text>
+<polyline points="532,560 560,560" fill="none" stroke="var(--pkt)" stroke-width="1.6" marker-end="url(#arpkt)" marker-start="url(#arpkt)"/>
+<rect x="560" y="440" width="600" height="84" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="568" y="458" font-size="13" font-weight="700" fill="currentColor">dbg_core（BIST）</text>
+<text x="568" y="475" font-size="11" fill="currentColor" opacity=".88">采集抽头（Tx / ORx / 主机流）· 环回 A B C D · 5 个功率计（ORx JESD、ORx 主机、Tx1、Tx2、Tx 主机）</text>
+<text x="568" y="490" font-size="11" fill="currentColor" opacity=".88">GPMON：ADRV9008 GPIO 0-7 边沿计数 · 结果经 snapshot 送 pkt 域</text>
+<polyline points="1090,174 1090,440" fill="none" stroke="var(--dev)" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#ardev)"/>
+<text x="1110" y="300" font-size="10" text-anchor="middle" fill="currentColor" opacity=".85">抽头</text>
+<polyline points="830,374 830,440" fill="none" stroke="var(--dev)" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#ardev)"/>
+<polyline points="700,174 700,440" fill="none" stroke="var(--dev)" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#ardev)"/>
+<rect x="560" y="548" width="290" height="96" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="568" y="566" font-size="13" font-weight="700" fill="currentColor">burst_engine TX</text>
+<text x="568" y="583" font-size="11" fill="currentColor" opacity=".88">回放：预取 → 触发 → 循环播放</text>
+<text x="568" y="598" font-size="11" fill="currentColor" opacity=".88">装载：Tx 流 → DDR3</text>
+<text x="568" y="613" font-size="11" fill="currentColor" opacity=".88">旧的合并 ARM（回放+采集同触发）</text>
+<rect x="870" y="548" width="290" height="96" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="878" y="566" font-size="13" font-weight="700" fill="currentColor">burst_engine RX（T7 新增）</text>
+<text x="878" y="583" font-size="11" fill="currentColor" opacity=".88">采集：ORx 字 → DDR3 CAP0</text>
+<text x="878" y="598" font-size="11" fill="currentColor" opacity=".88">回读：DDR3 → 打包器</text>
+<text x="878" y="613" font-size="11" fill="currentColor" opacity=".88">回放进行中也能采集</text>
+<rect x="560" y="676" width="140" height="30" rx="6" fill="var(--ui)" fill-opacity="0.3" stroke="var(--ui)" stroke-width="1.6"/>
+<text x="568" y="694" font-size="11" font-weight="700" fill="currentColor">32 KB ×2 异步</text>
+<rect x="870" y="676" width="140" height="30" rx="6" fill="var(--ui)" fill-opacity="0.3" stroke="var(--ui)" stroke-width="1.6"/>
+<text x="878" y="694" font-size="11" font-weight="700" fill="currentColor">32 KB ×2 异步</text>
+<rect x="560" y="716" width="290" height="70" rx="6" fill="var(--ui)" fill-opacity="0.14" stroke="var(--ui)" stroke-width="1.6"/>
+<text x="568" y="734" font-size="13" font-weight="700" fill="currentColor">burst_dma（TX 通道）</text>
+<text x="568" y="751" font-size="11" fill="currentColor" opacity=".88">AXI4 512 bit 读 + 写</text>
+<text x="568" y="766" font-size="11" fill="currentColor" opacity=".88">4 KB 突发</text>
+<rect x="870" y="716" width="290" height="70" rx="6" fill="var(--ui)" fill-opacity="0.14" stroke="var(--ui)" stroke-width="1.6"/>
+<text x="878" y="734" font-size="13" font-weight="700" fill="currentColor">burst_dma（RX 通道）</text>
+<text x="878" y="751" font-size="11" fill="currentColor" opacity=".88">AXI4 512 bit 读 + 写</text>
+<text x="878" y="766" font-size="11" fill="currentColor" opacity=".88">第二个 MIG 主口</text>
+<rect x="180" y="716" width="340" height="150" rx="6" fill="var(--ui)" fill-opacity="0.14" stroke="var(--ui)" stroke-width="1.6"/>
+<text x="188" y="734" font-size="13" font-weight="700" fill="currentColor">AXI 互联 → MIG → DDR3</text>
+<text x="188" y="751" font-size="11" fill="currentColor" opacity=".88">主口：MicroBlaze、突发 TX、突发 RX</text>
+<text x="188" y="766" font-size="11" fill="currentColor" opacity=".88">读写共用 12.8 GB/s 峰值</text>
+<text x="188" y="781" font-size="11" fill="currentColor" opacity=".88">规划可用约 8.5 GB/s</text>
+<text x="188" y="796" font-size="11" fill="currentColor" opacity=".88"></text>
+<text x="188" y="811" font-size="11" fill="currentColor" opacity=".88">DDR 区：TXW 192 MiB · CAP0 192 · CAP1 192</text>
+<text x="188" y="826" font-size="11" fill="currentColor" opacity=".88">环：TXR 64+64 · ORR 128+128（阶段 B）</text>
+<polyline points="705,786 705,820 520,820" fill="none" stroke="var(--ui)" stroke-width="2.4" marker-end="url(#arui)"/>
+<polyline points="1015,786 1015,840 520,840" fill="none" stroke="var(--ui)" stroke-width="2.4" marker-end="url(#arui)"/>
+<polyline points="640,548 640,200 680,200 680,174" fill="none" stroke="var(--ui)" stroke-width="1.8" marker-end="url(#arui)"/>
+<text x="646" y="236" font-size="10" text-anchor="start" font-weight="400" fill="currentColor" opacity="0.85">DDR 回放</text>
+<polyline points="800,374 800,395 980,395 980,548" fill="none" stroke="var(--dev)" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#ardev)"/>
+<text x="1000" y="520" font-size="10" text-anchor="middle" fill="currentColor" opacity=".85">采集</text>
+<polyline points="900,548 900,420 630,420 630,410" fill="none" stroke="var(--dev)" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#ardev)"/>
+<text x="760" y="414" font-size="10" text-anchor="middle" fill="currentColor" opacity=".85">回读</text>
+</svg><figcaption>图 2　dp_core 详图。红框 = 时序最差、BRAM 最多的两个模块；骑在色带边界上的方块是跨时钟 FIFO；虚线是 DBG 抽头、采集和回读。信号名和模块名与 <code>fpga/rtl/kc705_dp_core.v</code> 一致。</figcaption></figure>
+<div class="grid2">
+<div class="card"><h3>Tx 关键参数</h3><p>每时钟 128 bit = 2 通道 × 2 样点；插值 ×1/×2/×4/×8，三级 39 抽头半带；时间戳 64 bit，DAC 延迟按插值档补偿（4 / 51 / 117 / 225 tick）。TX.SRC_SEL 每通道选主机流或 DDR 回放（T1）。</p></div>
+<div class="card"><h3>ORx 关键参数</h3><p>JESD ORx 链路 L=2 M=2，只承载一路 I/Q（ADRV9008-2 同一时刻只开 ORx1 或 ORx2）。dp_core 留了两个通道槽，slot 1 接地；抽取只做 slot 0。打包器每包最大 64 KB（T4 要限到 65504）。</p></div>
+</div>
+</section>
+
+<section id="clocks">
+<h2>时钟域：10 个主要域，dev_clk 最大也最紧</h2>
+<p>dev_clk 有 12 万个时序端点，而且就是失败域；pkt_clk 由 ui_clk 经 clk_wiz 再生成 250 MHz，本身是跨时钟中心，现在也差 0.043 ns；XDMA 的 userclk2 只剩 +0.002 ns。</p>
+<div class="scroll"><table class="stack"><thead><tr><th>时钟</th><th>频率</th><th>端点数</th><th></th><th>WNS (ns)</th><th>来源</th></tr></thead><tbody><tr><td><i style="display:inline-block;width:10px;height:10px;background:var(--dev);margin-right:6px"></i>dev_clk（JESD 器件）</td><td class="n">245.76 MHz</td><td><div class="track" style="height:12px"><div class="fill" style="width:86.9%;background:var(--dev)"></div></div></td><td class="n">121,755</td><td class="n" style="color:var(--red)">-0.139</td><td>AD9528 → GBTCLK1 → axi_clkgen</td></tr><tr><td><i style="display:inline-block;width:10px;height:10px;background:var(--ui);margin-right:6px"></i>ui_clk（MIG）</td><td class="n">200 MHz</td><td><div class="track" style="height:12px"><div class="fill" style="width:100.0%;background:var(--ui)"></div></div></td><td class="n">140,077</td><td class="n" style="color:inherit">+0.067</td><td>MIG 内部 PLL</td></tr><tr><td><i style="display:inline-block;width:10px;height:10px;background:var(--pcie);margin-right:6px"></i>XDMA userclk2</td><td class="n">250 MHz</td><td><div class="track" style="height:12px"><div class="fill" style="width:45.4%;background:var(--pcie)"></div></div></td><td class="n">63,606</td><td class="n" style="color:inherit">+0.002</td><td>PCIe 硬核</td></tr><tr><td><i style="display:inline-block;width:10px;height:10px;background:var(--cpu);margin-right:6px"></i>sys_cpu（MicroBlaze）</td><td class="n">100 MHz</td><td><div class="track" style="height:12px"><div class="fill" style="width:39.7%;background:var(--cpu)"></div></div></td><td class="n">55,596</td><td class="n" style="color:inherit">+0.581</td><td>MIG 附加时钟</td></tr><tr><td><i style="display:inline-block;width:10px;height:10px;background:var(--pkt);margin-right:6px"></i>pkt_clk</td><td class="n">250 MHz</td><td><div class="track" style="height:12px"><div class="fill" style="width:27.4%;background:var(--pkt)"></div></div></td><td class="n">38,396</td><td class="n" style="color:var(--red)">-0.043</td><td>clk_wiz ← ui 200</td></tr><tr><td><i style="display:inline-block;width:10px;height:10px;background:var(--eth);margin-right:6px"></i>eth 156.25（10G）</td><td class="n">156.25 MHz</td><td><div class="track" style="height:12px"><div class="fill" style="width:16.9%;background:var(--eth)"></div></div></td><td class="n">23,738</td><td class="n" style="color:inherit">+0.346</td><td>Si5324 → SFP 参考</td></tr><tr><td><i style="display:inline-block;width:10px;height:10px;background:var(--g1);margin-right:6px"></i>pkt_clkgen out2（1GbE）</td><td class="n">125 MHz</td><td><div class="track" style="height:12px"><div class="fill" style="width:13.1%;background:var(--g1)"></div></div></td><td class="n">18,396</td><td class="n" style="color:inherit">+1.366</td><td>clk_wiz ← ui 200</td></tr><tr><td><i style="display:inline-block;width:10px;height:10px;background:var(--pcie);margin-right:6px"></i>XDMA PIPE 250</td><td class="n">250 MHz</td><td><div class="track" style="height:12px"><div class="fill" style="width:4.5%;background:var(--pcie)"></div></div></td><td class="n">6,322</td><td class="n" style="color:inherit">+0.126</td><td>PCIe 硬核</td></tr><tr><td><i style="display:inline-block;width:10px;height:10px;background:var(--eth);margin-right:6px"></i>10G RXOUTCLK</td><td class="n">322.27 MHz</td><td><div class="track" style="height:12px"><div class="fill" style="width:2.6%;background:var(--eth)"></div></div></td><td class="n">3,683</td><td class="n" style="color:inherit">+0.088</td><td>GTX 恢复时钟</td></tr><tr><td><i style="display:inline-block;width:10px;height:10px;background:var(--pcie);margin-right:6px"></i>XDMA userclk1</td><td class="n">500 MHz</td><td><div class="track" style="height:12px"><div class="fill" style="width:0.3%;background:var(--pcie)"></div></div></td><td class="n">362</td><td class="n" style="color:inherit">+0.013</td><td>PCIe 硬核</td></tr></tbody></table></div>
+<h3>跨时钟位置</h3>
+<ul>
+<li>PCIe ↔ pkt：u_h2c、u_c2h（各 64 KB）。</li>
+<li>pkt ↔ dev：tx_engine 载荷 256 KB + 头 FIFO；orx_packetizer 载荷 512 KB + 头 FIFO；配置总线 cdc_bits（约 500 位）；状态 cdc_snapshot / cdc_count。</li>
+<li>dev ↔ ui：两个突发引擎，各两个 32 KB 异步 FIFO（512 ↔ 128 bit）。</li>
+<li>pkt ↔ eth（156.25）/ g1（125）：udp_xport 里的 FIFO 和 cdc_bits。</li>
+</ul>
+</section>
+
+<section id="floor">
+<h2>布局（实测）：BRAM 集中在底部、已经满了，大 FIFO 的逻辑却在中间</h2>
+<p>数据来自 Vivado 打开 T7 布线后检查点导出的全部 321,448 个单元位置。JESD 在顶部两行，PCIe 和 10G 在中上部，DDR3 控制器在右下，MicroBlaze 在左下。ORx 打包器的 130 块 BRAM 放在最底部三行（RAMB36 第 0–36 行），它的控制逻辑却在 Y2–Y5，这就是满标志到 BRAM 使能的长线。插值器的 252 个 DSP 从下到上占满了左边一整列。</p>
+<figure class="scroll"><svg viewBox="0 0 710 508" role="img" aria-label="15 个模块各自在器件上的分布热图：JESD 在顶部，PCIe 在中上部，DDR3 和 MicroBlaze 在底部，突发引擎、打包器和插值器摊在中下部">
+<text x="10" y="16" font-size="12" font-weight="700" fill="currentColor">JESD 链路 + TPL</text>
+<rect x="10" y="22" width="110" height="126" fill="none" stroke="currentColor" stroke-opacity=".35"/>
+<line x1="10" x2="120" y1="22" y2="22" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="10" x2="120" y1="40" y2="40" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="10" x2="120" y1="58" y2="58" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="10" x2="120" y1="76" y2="76" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="10" x2="120" y1="94" y2="94" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="10" x2="120" y1="112" y2="112" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="10" x2="120" y1="130" y2="130" stroke="currentColor" stroke-opacity=".12"/>
+<rect x="10" y="22" width="10" height="8" fill="#ff5a3c" fill-opacity="0.72"/>
+<rect x="21" y="22" width="10" height="8" fill="#ff5a3c" fill-opacity="0.93"/>
+<rect x="32" y="22" width="10" height="8" fill="#ff5a3c" fill-opacity="0.91"/>
+<rect x="43" y="22" width="10" height="8" fill="#ff5a3c" fill-opacity="0.84"/>
+<rect x="54" y="22" width="10" height="8" fill="#ff5a3c" fill-opacity="0.89"/>
+<rect x="65" y="22" width="10" height="8" fill="#ff5a3c" fill-opacity="0.92"/>
+<rect x="76" y="22" width="10" height="8" fill="#ff5a3c" fill-opacity="0.93"/>
+<rect x="87" y="22" width="10" height="8" fill="#ff5a3c" fill-opacity="0.78"/>
+<rect x="98" y="22" width="10" height="8" fill="#ff5a3c" fill-opacity="0.91"/>
+<rect x="109" y="22" width="10" height="8" fill="#ff5a3c" fill-opacity="0.32"/>
+<rect x="10" y="31" width="10" height="8" fill="#ff5a3c" fill-opacity="0.95"/>
+<rect x="21" y="31" width="10" height="8" fill="#ff5a3c" fill-opacity="0.91"/>
+<rect x="32" y="31" width="10" height="8" fill="#ff5a3c" fill-opacity="0.73"/>
+<rect x="43" y="31" width="10" height="8" fill="#ff5a3c" fill-opacity="0.73"/>
+<rect x="54" y="31" width="10" height="8" fill="#ff5a3c" fill-opacity="0.87"/>
+<rect x="65" y="31" width="10" height="8" fill="#ff5a3c" fill-opacity="0.90"/>
+<rect x="76" y="31" width="10" height="8" fill="#ff5a3c" fill-opacity="0.91"/>
+<rect x="87" y="31" width="10" height="8" fill="#ff5a3c" fill-opacity="0.99"/>
+<rect x="98" y="31" width="10" height="8" fill="#ff5a3c" fill-opacity="1.00"/>
+<rect x="109" y="31" width="10" height="8" fill="#ff5a3c" fill-opacity="0.39"/>
+<rect x="10" y="40" width="10" height="8" fill="#ff5a3c" fill-opacity="0.17"/>
+<rect x="21" y="40" width="10" height="8" fill="#ff5a3c" fill-opacity="0.19"/>
+<rect x="43" y="40" width="10" height="8" fill="#ff5a3c" fill-opacity="0.17"/>
+<rect x="54" y="40" width="10" height="8" fill="#ff5a3c" fill-opacity="0.28"/>
+<rect x="65" y="40" width="10" height="8" fill="#ff5a3c" fill-opacity="0.43"/>
+<rect x="76" y="40" width="10" height="8" fill="#ff5a3c" fill-opacity="0.60"/>
+<rect x="87" y="40" width="10" height="8" fill="#ff5a3c" fill-opacity="0.68"/>
+<rect x="98" y="40" width="10" height="8" fill="#ff5a3c" fill-opacity="0.60"/>
+<rect x="109" y="40" width="10" height="8" fill="#ff5a3c" fill-opacity="0.22"/>
+<rect x="54" y="49" width="10" height="8" fill="#ff5a3c" fill-opacity="0.18"/>
+<rect x="87" y="49" width="10" height="8" fill="#ff5a3c" fill-opacity="0.17"/>
+<rect x="87" y="58" width="10" height="8" fill="#ff5a3c" fill-opacity="0.21"/>
+<rect x="98" y="58" width="10" height="8" fill="#ff5a3c" fill-opacity="0.19"/>
+<text x="124" y="30" font-size="10" fill="currentColor" opacity=".6">Y6</text>
+<text x="124" y="148" font-size="10" fill="currentColor" opacity=".6">Y0</text>
+<text x="10" y="161" font-size="10" fill="currentColor" opacity=".7">45,827 个单元</text>
+<text x="150" y="16" font-size="12" font-weight="700" fill="currentColor">XDMA (PCIe)</text>
+<rect x="150" y="22" width="110" height="126" fill="none" stroke="currentColor" stroke-opacity=".35"/>
+<line x1="150" x2="260" y1="22" y2="22" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="150" x2="260" y1="40" y2="40" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="150" x2="260" y1="58" y2="58" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="150" x2="260" y1="76" y2="76" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="150" x2="260" y1="94" y2="94" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="150" x2="260" y1="112" y2="112" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="150" x2="260" y1="130" y2="130" stroke="currentColor" stroke-opacity=".12"/>
+<rect x="161" y="22" width="10" height="8" fill="#7d8cff" fill-opacity="0.17"/>
+<rect x="172" y="22" width="10" height="8" fill="#7d8cff" fill-opacity="0.17"/>
+<rect x="150" y="31" width="10" height="8" fill="#7d8cff" fill-opacity="0.35"/>
+<rect x="161" y="31" width="10" height="8" fill="#7d8cff" fill-opacity="0.56"/>
+<rect x="172" y="31" width="10" height="8" fill="#7d8cff" fill-opacity="0.74"/>
+<rect x="183" y="31" width="10" height="8" fill="#7d8cff" fill-opacity="0.61"/>
+<rect x="194" y="31" width="10" height="8" fill="#7d8cff" fill-opacity="0.16"/>
+<rect x="216" y="31" width="10" height="8" fill="#7d8cff" fill-opacity="0.17"/>
+<rect x="150" y="40" width="10" height="8" fill="#7d8cff" fill-opacity="0.89"/>
+<rect x="161" y="40" width="10" height="8" fill="#7d8cff" fill-opacity="0.98"/>
+<rect x="172" y="40" width="10" height="8" fill="#7d8cff" fill-opacity="0.95"/>
+<rect x="183" y="40" width="10" height="8" fill="#7d8cff" fill-opacity="1.00"/>
+<rect x="194" y="40" width="10" height="8" fill="#7d8cff" fill-opacity="0.80"/>
+<rect x="205" y="40" width="10" height="8" fill="#7d8cff" fill-opacity="0.83"/>
+<rect x="216" y="40" width="10" height="8" fill="#7d8cff" fill-opacity="0.73"/>
+<rect x="227" y="40" width="10" height="8" fill="#7d8cff" fill-opacity="0.26"/>
+<rect x="150" y="49" width="10" height="8" fill="#7d8cff" fill-opacity="0.40"/>
+<rect x="161" y="49" width="10" height="8" fill="#7d8cff" fill-opacity="0.48"/>
+<rect x="172" y="49" width="10" height="8" fill="#7d8cff" fill-opacity="0.60"/>
+<rect x="183" y="49" width="10" height="8" fill="#7d8cff" fill-opacity="0.61"/>
+<rect x="194" y="49" width="10" height="8" fill="#7d8cff" fill-opacity="0.81"/>
+<rect x="205" y="49" width="10" height="8" fill="#7d8cff" fill-opacity="0.88"/>
+<rect x="216" y="49" width="10" height="8" fill="#7d8cff" fill-opacity="0.82"/>
+<rect x="227" y="49" width="10" height="8" fill="#7d8cff" fill-opacity="0.38"/>
+<rect x="238" y="49" width="10" height="8" fill="#7d8cff" fill-opacity="0.47"/>
+<rect x="249" y="49" width="10" height="8" fill="#7d8cff" fill-opacity="0.29"/>
+<rect x="150" y="58" width="10" height="8" fill="#7d8cff" fill-opacity="0.20"/>
+<rect x="172" y="58" width="10" height="8" fill="#7d8cff" fill-opacity="0.29"/>
+<rect x="183" y="58" width="10" height="8" fill="#7d8cff" fill-opacity="0.30"/>
+<rect x="194" y="58" width="10" height="8" fill="#7d8cff" fill-opacity="0.48"/>
+<rect x="205" y="58" width="10" height="8" fill="#7d8cff" fill-opacity="0.81"/>
+<rect x="216" y="58" width="10" height="8" fill="#7d8cff" fill-opacity="1.00"/>
+<rect x="227" y="58" width="10" height="8" fill="#7d8cff" fill-opacity="0.84"/>
+<rect x="238" y="58" width="10" height="8" fill="#7d8cff" fill-opacity="0.81"/>
+<rect x="249" y="58" width="10" height="8" fill="#7d8cff" fill-opacity="0.39"/>
+<rect x="161" y="67" width="10" height="8" fill="#7d8cff" fill-opacity="0.30"/>
+<rect x="172" y="67" width="10" height="8" fill="#7d8cff" fill-opacity="0.52"/>
+<rect x="183" y="67" width="10" height="8" fill="#7d8cff" fill-opacity="0.48"/>
+<rect x="194" y="67" width="10" height="8" fill="#7d8cff" fill-opacity="0.32"/>
+<rect x="205" y="67" width="10" height="8" fill="#7d8cff" fill-opacity="0.51"/>
+<rect x="216" y="67" width="10" height="8" fill="#7d8cff" fill-opacity="0.69"/>
+<rect x="227" y="67" width="10" height="8" fill="#7d8cff" fill-opacity="0.76"/>
+<rect x="238" y="67" width="10" height="8" fill="#7d8cff" fill-opacity="0.92"/>
+<rect x="249" y="67" width="10" height="8" fill="#7d8cff" fill-opacity="0.38"/>
+<rect x="183" y="76" width="10" height="8" fill="#7d8cff" fill-opacity="0.25"/>
+<rect x="205" y="76" width="10" height="8" fill="#7d8cff" fill-opacity="0.30"/>
+<rect x="216" y="76" width="10" height="8" fill="#7d8cff" fill-opacity="0.40"/>
+<rect x="227" y="76" width="10" height="8" fill="#7d8cff" fill-opacity="0.28"/>
+<rect x="238" y="76" width="10" height="8" fill="#7d8cff" fill-opacity="0.57"/>
+<rect x="249" y="76" width="10" height="8" fill="#7d8cff" fill-opacity="0.36"/>
+<rect x="216" y="85" width="10" height="8" fill="#7d8cff" fill-opacity="0.16"/>
+<rect x="227" y="85" width="10" height="8" fill="#7d8cff" fill-opacity="0.21"/>
+<rect x="238" y="85" width="10" height="8" fill="#7d8cff" fill-opacity="0.65"/>
+<rect x="249" y="85" width="10" height="8" fill="#7d8cff" fill-opacity="0.35"/>
+<rect x="238" y="94" width="10" height="8" fill="#7d8cff" fill-opacity="0.34"/>
+<rect x="249" y="94" width="10" height="8" fill="#7d8cff" fill-opacity="0.53"/>
+<text x="264" y="30" font-size="10" fill="currentColor" opacity=".6">Y6</text>
+<text x="264" y="148" font-size="10" fill="currentColor" opacity=".6">Y0</text>
+<text x="150" y="161" font-size="10" fill="currentColor" opacity=".7">52,400 个单元</text>
+<text x="290" y="16" font-size="12" font-weight="700" fill="currentColor">MIG DDR3</text>
+<rect x="290" y="22" width="110" height="126" fill="none" stroke="currentColor" stroke-opacity=".35"/>
+<line x1="290" x2="400" y1="22" y2="22" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="290" x2="400" y1="40" y2="40" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="290" x2="400" y1="58" y2="58" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="290" x2="400" y1="76" y2="76" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="290" x2="400" y1="94" y2="94" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="290" x2="400" y1="112" y2="112" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="290" x2="400" y1="130" y2="130" stroke="currentColor" stroke-opacity=".12"/>
+<rect x="389" y="94" width="10" height="8" fill="#22a0d8" fill-opacity="0.27"/>
+<rect x="378" y="103" width="10" height="8" fill="#22a0d8" fill-opacity="0.56"/>
+<rect x="389" y="103" width="10" height="8" fill="#22a0d8" fill-opacity="0.70"/>
+<rect x="334" y="112" width="10" height="8" fill="#22a0d8" fill-opacity="0.16"/>
+<rect x="378" y="112" width="10" height="8" fill="#22a0d8" fill-opacity="0.72"/>
+<rect x="389" y="112" width="10" height="8" fill="#22a0d8" fill-opacity="0.71"/>
+<rect x="312" y="121" width="10" height="8" fill="#22a0d8" fill-opacity="0.18"/>
+<rect x="323" y="121" width="10" height="8" fill="#22a0d8" fill-opacity="0.18"/>
+<rect x="334" y="121" width="10" height="8" fill="#22a0d8" fill-opacity="0.16"/>
+<rect x="356" y="121" width="10" height="8" fill="#22a0d8" fill-opacity="0.20"/>
+<rect x="367" y="121" width="10" height="8" fill="#22a0d8" fill-opacity="0.36"/>
+<rect x="378" y="121" width="10" height="8" fill="#22a0d8" fill-opacity="0.78"/>
+<rect x="389" y="121" width="10" height="8" fill="#22a0d8" fill-opacity="0.76"/>
+<rect x="312" y="130" width="10" height="8" fill="#22a0d8" fill-opacity="0.41"/>
+<rect x="323" y="130" width="10" height="8" fill="#22a0d8" fill-opacity="0.27"/>
+<rect x="334" y="130" width="10" height="8" fill="#22a0d8" fill-opacity="0.23"/>
+<rect x="356" y="130" width="10" height="8" fill="#22a0d8" fill-opacity="0.38"/>
+<rect x="367" y="130" width="10" height="8" fill="#22a0d8" fill-opacity="0.84"/>
+<rect x="378" y="130" width="10" height="8" fill="#22a0d8" fill-opacity="1.00"/>
+<rect x="389" y="130" width="10" height="8" fill="#22a0d8" fill-opacity="0.79"/>
+<rect x="323" y="139" width="10" height="8" fill="#22a0d8" fill-opacity="0.25"/>
+<rect x="334" y="139" width="10" height="8" fill="#22a0d8" fill-opacity="0.47"/>
+<rect x="345" y="139" width="10" height="8" fill="#22a0d8" fill-opacity="0.57"/>
+<rect x="356" y="139" width="10" height="8" fill="#22a0d8" fill-opacity="0.64"/>
+<rect x="367" y="139" width="10" height="8" fill="#22a0d8" fill-opacity="0.84"/>
+<rect x="378" y="139" width="10" height="8" fill="#22a0d8" fill-opacity="0.92"/>
+<rect x="389" y="139" width="10" height="8" fill="#22a0d8" fill-opacity="0.75"/>
+<text x="404" y="30" font-size="10" fill="currentColor" opacity=".6">Y6</text>
+<text x="404" y="148" font-size="10" fill="currentColor" opacity=".6">Y0</text>
+<text x="290" y="161" font-size="10" fill="currentColor" opacity=".7">26,073 个单元</text>
+<text x="430" y="16" font-size="12" font-weight="700" fill="currentColor">DDR 互联 + 其它 IP</text>
+<rect x="430" y="22" width="110" height="126" fill="none" stroke="currentColor" stroke-opacity=".35"/>
+<line x1="430" x2="540" y1="22" y2="22" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="430" x2="540" y1="40" y2="40" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="430" x2="540" y1="58" y2="58" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="430" x2="540" y1="76" y2="76" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="430" x2="540" y1="94" y2="94" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="430" x2="540" y1="112" y2="112" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="430" x2="540" y1="130" y2="130" stroke="currentColor" stroke-opacity=".12"/>
+<rect x="430" y="49" width="10" height="8" fill="#8a93b8" fill-opacity="0.18"/>
+<rect x="452" y="49" width="10" height="8" fill="#8a93b8" fill-opacity="0.17"/>
+<rect x="474" y="49" width="10" height="8" fill="#8a93b8" fill-opacity="0.16"/>
+<rect x="507" y="49" width="10" height="8" fill="#8a93b8" fill-opacity="0.16"/>
+<rect x="518" y="49" width="10" height="8" fill="#8a93b8" fill-opacity="0.23"/>
+<rect x="430" y="58" width="10" height="8" fill="#8a93b8" fill-opacity="0.37"/>
+<rect x="441" y="58" width="10" height="8" fill="#8a93b8" fill-opacity="0.22"/>
+<rect x="452" y="58" width="10" height="8" fill="#8a93b8" fill-opacity="0.17"/>
+<rect x="463" y="58" width="10" height="8" fill="#8a93b8" fill-opacity="0.16"/>
+<rect x="474" y="58" width="10" height="8" fill="#8a93b8" fill-opacity="0.16"/>
+<rect x="430" y="67" width="10" height="8" fill="#8a93b8" fill-opacity="0.21"/>
+<rect x="441" y="67" width="10" height="8" fill="#8a93b8" fill-opacity="0.16"/>
+<rect x="452" y="67" width="10" height="8" fill="#8a93b8" fill-opacity="0.16"/>
+<rect x="463" y="67" width="10" height="8" fill="#8a93b8" fill-opacity="0.16"/>
+<rect x="474" y="67" width="10" height="8" fill="#8a93b8" fill-opacity="0.16"/>
+<rect x="485" y="67" width="10" height="8" fill="#8a93b8" fill-opacity="0.16"/>
+<rect x="430" y="76" width="10" height="8" fill="#8a93b8" fill-opacity="0.17"/>
+<rect x="441" y="76" width="10" height="8" fill="#8a93b8" fill-opacity="0.16"/>
+<rect x="452" y="76" width="10" height="8" fill="#8a93b8" fill-opacity="0.17"/>
+<rect x="463" y="76" width="10" height="8" fill="#8a93b8" fill-opacity="0.21"/>
+<rect x="474" y="76" width="10" height="8" fill="#8a93b8" fill-opacity="0.21"/>
+<rect x="507" y="76" width="10" height="8" fill="#8a93b8" fill-opacity="0.18"/>
+<rect x="518" y="76" width="10" height="8" fill="#8a93b8" fill-opacity="0.19"/>
+<rect x="430" y="85" width="10" height="8" fill="#8a93b8" fill-opacity="0.25"/>
+<rect x="452" y="85" width="10" height="8" fill="#8a93b8" fill-opacity="0.19"/>
+<rect x="463" y="85" width="10" height="8" fill="#8a93b8" fill-opacity="0.19"/>
+<rect x="518" y="85" width="10" height="8" fill="#8a93b8" fill-opacity="0.17"/>
+<rect x="430" y="94" width="10" height="8" fill="#8a93b8" fill-opacity="0.56"/>
+<rect x="441" y="94" width="10" height="8" fill="#8a93b8" fill-opacity="0.25"/>
+<rect x="463" y="94" width="10" height="8" fill="#8a93b8" fill-opacity="0.16"/>
+<rect x="485" y="94" width="10" height="8" fill="#8a93b8" fill-opacity="0.18"/>
+<rect x="496" y="94" width="10" height="8" fill="#8a93b8" fill-opacity="0.52"/>
+<rect x="507" y="94" width="10" height="8" fill="#8a93b8" fill-opacity="0.55"/>
+<rect x="518" y="94" width="10" height="8" fill="#8a93b8" fill-opacity="0.43"/>
+<rect x="529" y="94" width="10" height="8" fill="#8a93b8" fill-opacity="0.26"/>
+<rect x="430" y="103" width="10" height="8" fill="#8a93b8" fill-opacity="0.87"/>
+<rect x="441" y="103" width="10" height="8" fill="#8a93b8" fill-opacity="0.55"/>
+<rect x="452" y="103" width="10" height="8" fill="#8a93b8" fill-opacity="0.28"/>
+<rect x="463" y="103" width="10" height="8" fill="#8a93b8" fill-opacity="0.41"/>
+<rect x="474" y="103" width="10" height="8" fill="#8a93b8" fill-opacity="0.69"/>
+<rect x="485" y="103" width="10" height="8" fill="#8a93b8" fill-opacity="0.90"/>
+<rect x="496" y="103" width="10" height="8" fill="#8a93b8" fill-opacity="0.98"/>
+<rect x="507" y="103" width="10" height="8" fill="#8a93b8" fill-opacity="1.00"/>
+<rect x="518" y="103" width="10" height="8" fill="#8a93b8" fill-opacity="0.79"/>
+<rect x="529" y="103" width="10" height="8" fill="#8a93b8" fill-opacity="0.29"/>
+<rect x="430" y="112" width="10" height="8" fill="#8a93b8" fill-opacity="0.95"/>
+<rect x="441" y="112" width="10" height="8" fill="#8a93b8" fill-opacity="0.89"/>
+<rect x="452" y="112" width="10" height="8" fill="#8a93b8" fill-opacity="0.57"/>
+<rect x="463" y="112" width="10" height="8" fill="#8a93b8" fill-opacity="0.72"/>
+<rect x="474" y="112" width="10" height="8" fill="#8a93b8" fill-opacity="0.84"/>
+<rect x="485" y="112" width="10" height="8" fill="#8a93b8" fill-opacity="0.95"/>
+<rect x="496" y="112" width="10" height="8" fill="#8a93b8" fill-opacity="0.95"/>
+<rect x="507" y="112" width="10" height="8" fill="#8a93b8" fill-opacity="0.90"/>
+<rect x="518" y="112" width="10" height="8" fill="#8a93b8" fill-opacity="0.69"/>
+<rect x="529" y="112" width="10" height="8" fill="#8a93b8" fill-opacity="0.25"/>
+<rect x="430" y="121" width="10" height="8" fill="#8a93b8" fill-opacity="0.92"/>
+<rect x="441" y="121" width="10" height="8" fill="#8a93b8" fill-opacity="0.62"/>
+<rect x="452" y="121" width="10" height="8" fill="#8a93b8" fill-opacity="0.69"/>
+<rect x="463" y="121" width="10" height="8" fill="#8a93b8" fill-opacity="0.75"/>
+<rect x="474" y="121" width="10" height="8" fill="#8a93b8" fill-opacity="0.79"/>
+<rect x="485" y="121" width="10" height="8" fill="#8a93b8" fill-opacity="0.89"/>
+<rect x="496" y="121" width="10" height="8" fill="#8a93b8" fill-opacity="0.97"/>
+<rect x="507" y="121" width="10" height="8" fill="#8a93b8" fill-opacity="0.96"/>
+<rect x="518" y="121" width="10" height="8" fill="#8a93b8" fill-opacity="0.68"/>
+<rect x="529" y="121" width="10" height="8" fill="#8a93b8" fill-opacity="0.20"/>
+<rect x="430" y="130" width="10" height="8" fill="#8a93b8" fill-opacity="0.81"/>
+<rect x="441" y="130" width="10" height="8" fill="#8a93b8" fill-opacity="0.86"/>
+<rect x="452" y="130" width="10" height="8" fill="#8a93b8" fill-opacity="0.79"/>
+<rect x="463" y="130" width="10" height="8" fill="#8a93b8" fill-opacity="0.70"/>
+<rect x="474" y="130" width="10" height="8" fill="#8a93b8" fill-opacity="0.74"/>
+<rect x="485" y="130" width="10" height="8" fill="#8a93b8" fill-opacity="0.70"/>
+<rect x="496" y="130" width="10" height="8" fill="#8a93b8" fill-opacity="0.71"/>
+<rect x="507" y="130" width="10" height="8" fill="#8a93b8" fill-opacity="0.41"/>
+<rect x="518" y="130" width="10" height="8" fill="#8a93b8" fill-opacity="0.26"/>
+<rect x="430" y="139" width="10" height="8" fill="#8a93b8" fill-opacity="0.42"/>
+<rect x="441" y="139" width="10" height="8" fill="#8a93b8" fill-opacity="0.39"/>
+<rect x="452" y="139" width="10" height="8" fill="#8a93b8" fill-opacity="0.34"/>
+<rect x="463" y="139" width="10" height="8" fill="#8a93b8" fill-opacity="0.21"/>
+<rect x="474" y="139" width="10" height="8" fill="#8a93b8" fill-opacity="0.18"/>
+<rect x="496" y="139" width="10" height="8" fill="#8a93b8" fill-opacity="0.17"/>
+<text x="544" y="30" font-size="10" fill="currentColor" opacity=".6">Y6</text>
+<text x="544" y="148" font-size="10" fill="currentColor" opacity=".6">Y0</text>
+<text x="430" y="161" font-size="10" fill="currentColor" opacity=".7">60,588 个单元</text>
+<text x="570" y="16" font-size="12" font-weight="700" fill="currentColor">ORx 打包器</text>
+<rect x="570" y="22" width="110" height="126" fill="none" stroke="currentColor" stroke-opacity=".35"/>
+<line x1="570" x2="680" y1="22" y2="22" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="570" x2="680" y1="40" y2="40" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="570" x2="680" y1="58" y2="58" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="570" x2="680" y1="76" y2="76" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="570" x2="680" y1="94" y2="94" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="570" x2="680" y1="112" y2="112" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="570" x2="680" y1="130" y2="130" stroke="currentColor" stroke-opacity=".12"/>
+<rect x="625" y="67" width="10" height="8" fill="#e8452c" fill-opacity="0.16"/>
+<rect x="636" y="67" width="10" height="8" fill="#e8452c" fill-opacity="0.21"/>
+<rect x="647" y="67" width="10" height="8" fill="#e8452c" fill-opacity="0.21"/>
+<rect x="625" y="76" width="10" height="8" fill="#e8452c" fill-opacity="0.16"/>
+<rect x="570" y="85" width="10" height="8" fill="#e8452c" fill-opacity="0.16"/>
+<rect x="592" y="85" width="10" height="8" fill="#e8452c" fill-opacity="0.31"/>
+<rect x="603" y="85" width="10" height="8" fill="#e8452c" fill-opacity="0.35"/>
+<rect x="636" y="85" width="10" height="8" fill="#e8452c" fill-opacity="0.23"/>
+<rect x="570" y="94" width="10" height="8" fill="#e8452c" fill-opacity="0.30"/>
+<rect x="581" y="94" width="10" height="8" fill="#e8452c" fill-opacity="0.25"/>
+<rect x="592" y="94" width="10" height="8" fill="#e8452c" fill-opacity="0.82"/>
+<rect x="603" y="94" width="10" height="8" fill="#e8452c" fill-opacity="1.00"/>
+<rect x="614" y="94" width="10" height="8" fill="#e8452c" fill-opacity="0.28"/>
+<rect x="625" y="94" width="10" height="8" fill="#e8452c" fill-opacity="0.24"/>
+<rect x="636" y="94" width="10" height="8" fill="#e8452c" fill-opacity="0.22"/>
+<rect x="647" y="94" width="10" height="8" fill="#e8452c" fill-opacity="0.18"/>
+<rect x="658" y="94" width="10" height="8" fill="#e8452c" fill-opacity="0.19"/>
+<rect x="570" y="103" width="10" height="8" fill="#e8452c" fill-opacity="0.22"/>
+<rect x="581" y="103" width="10" height="8" fill="#e8452c" fill-opacity="0.24"/>
+<rect x="592" y="103" width="10" height="8" fill="#e8452c" fill-opacity="0.66"/>
+<rect x="603" y="103" width="10" height="8" fill="#e8452c" fill-opacity="0.90"/>
+<rect x="614" y="103" width="10" height="8" fill="#e8452c" fill-opacity="0.63"/>
+<rect x="625" y="103" width="10" height="8" fill="#e8452c" fill-opacity="0.22"/>
+<rect x="636" y="103" width="10" height="8" fill="#e8452c" fill-opacity="0.23"/>
+<rect x="647" y="103" width="10" height="8" fill="#e8452c" fill-opacity="0.22"/>
+<rect x="658" y="103" width="10" height="8" fill="#e8452c" fill-opacity="0.20"/>
+<rect x="669" y="103" width="10" height="8" fill="#e8452c" fill-opacity="0.18"/>
+<rect x="570" y="112" width="10" height="8" fill="#e8452c" fill-opacity="0.23"/>
+<rect x="581" y="112" width="10" height="8" fill="#e8452c" fill-opacity="0.36"/>
+<rect x="592" y="112" width="10" height="8" fill="#e8452c" fill-opacity="0.71"/>
+<rect x="603" y="112" width="10" height="8" fill="#e8452c" fill-opacity="0.94"/>
+<rect x="614" y="112" width="10" height="8" fill="#e8452c" fill-opacity="0.24"/>
+<rect x="625" y="112" width="10" height="8" fill="#e8452c" fill-opacity="0.21"/>
+<rect x="636" y="112" width="10" height="8" fill="#e8452c" fill-opacity="0.23"/>
+<rect x="647" y="112" width="10" height="8" fill="#e8452c" fill-opacity="0.20"/>
+<rect x="658" y="112" width="10" height="8" fill="#e8452c" fill-opacity="0.20"/>
+<rect x="570" y="121" width="10" height="8" fill="#e8452c" fill-opacity="0.23"/>
+<rect x="581" y="121" width="10" height="8" fill="#e8452c" fill-opacity="0.27"/>
+<rect x="592" y="121" width="10" height="8" fill="#e8452c" fill-opacity="0.68"/>
+<rect x="603" y="121" width="10" height="8" fill="#e8452c" fill-opacity="0.74"/>
+<rect x="614" y="121" width="10" height="8" fill="#e8452c" fill-opacity="0.22"/>
+<rect x="625" y="121" width="10" height="8" fill="#e8452c" fill-opacity="0.18"/>
+<rect x="636" y="121" width="10" height="8" fill="#e8452c" fill-opacity="0.19"/>
+<rect x="647" y="121" width="10" height="8" fill="#e8452c" fill-opacity="0.22"/>
+<rect x="658" y="121" width="10" height="8" fill="#e8452c" fill-opacity="0.18"/>
+<rect x="570" y="130" width="10" height="8" fill="#e8452c" fill-opacity="0.21"/>
+<rect x="581" y="130" width="10" height="8" fill="#e8452c" fill-opacity="0.23"/>
+<rect x="592" y="130" width="10" height="8" fill="#e8452c" fill-opacity="0.20"/>
+<rect x="603" y="130" width="10" height="8" fill="#e8452c" fill-opacity="0.26"/>
+<rect x="614" y="130" width="10" height="8" fill="#e8452c" fill-opacity="0.17"/>
+<rect x="636" y="130" width="10" height="8" fill="#e8452c" fill-opacity="0.22"/>
+<rect x="647" y="130" width="10" height="8" fill="#e8452c" fill-opacity="0.19"/>
+<rect x="570" y="139" width="10" height="8" fill="#e8452c" fill-opacity="0.22"/>
+<rect x="581" y="139" width="10" height="8" fill="#e8452c" fill-opacity="0.19"/>
+<rect x="592" y="139" width="10" height="8" fill="#e8452c" fill-opacity="0.18"/>
+<rect x="603" y="139" width="10" height="8" fill="#e8452c" fill-opacity="0.17"/>
+<text x="684" y="30" font-size="10" fill="currentColor" opacity=".6">Y6</text>
+<text x="684" y="148" font-size="10" fill="currentColor" opacity=".6">Y0</text>
+<text x="570" y="161" font-size="10" fill="currentColor" opacity=".7">6,515 个单元</text>
+<text x="10" y="182" font-size="12" font-weight="700" fill="currentColor">Tx 引擎</text>
+<rect x="10" y="188" width="110" height="126" fill="none" stroke="currentColor" stroke-opacity=".35"/>
+<line x1="10" x2="120" y1="188" y2="188" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="10" x2="120" y1="206" y2="206" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="10" x2="120" y1="224" y2="224" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="10" x2="120" y1="242" y2="242" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="10" x2="120" y1="260" y2="260" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="10" x2="120" y1="278" y2="278" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="10" x2="120" y1="296" y2="296" stroke="currentColor" stroke-opacity=".12"/>
+<rect x="43" y="197" width="10" height="8" fill="#d9a6ff" fill-opacity="0.20"/>
+<rect x="54" y="197" width="10" height="8" fill="#d9a6ff" fill-opacity="0.18"/>
+<rect x="76" y="197" width="10" height="8" fill="#d9a6ff" fill-opacity="0.23"/>
+<rect x="87" y="197" width="10" height="8" fill="#d9a6ff" fill-opacity="0.20"/>
+<rect x="43" y="206" width="10" height="8" fill="#d9a6ff" fill-opacity="0.41"/>
+<rect x="54" y="206" width="10" height="8" fill="#d9a6ff" fill-opacity="0.61"/>
+<rect x="76" y="206" width="10" height="8" fill="#d9a6ff" fill-opacity="0.27"/>
+<rect x="87" y="206" width="10" height="8" fill="#d9a6ff" fill-opacity="0.17"/>
+<rect x="98" y="206" width="10" height="8" fill="#d9a6ff" fill-opacity="0.18"/>
+<rect x="32" y="215" width="10" height="8" fill="#d9a6ff" fill-opacity="0.22"/>
+<rect x="43" y="215" width="10" height="8" fill="#d9a6ff" fill-opacity="0.37"/>
+<rect x="54" y="215" width="10" height="8" fill="#d9a6ff" fill-opacity="0.61"/>
+<rect x="65" y="215" width="10" height="8" fill="#d9a6ff" fill-opacity="0.21"/>
+<rect x="76" y="215" width="10" height="8" fill="#d9a6ff" fill-opacity="0.30"/>
+<rect x="87" y="215" width="10" height="8" fill="#d9a6ff" fill-opacity="0.29"/>
+<rect x="32" y="224" width="10" height="8" fill="#d9a6ff" fill-opacity="0.25"/>
+<rect x="43" y="224" width="10" height="8" fill="#d9a6ff" fill-opacity="0.34"/>
+<rect x="54" y="224" width="10" height="8" fill="#d9a6ff" fill-opacity="0.54"/>
+<rect x="65" y="224" width="10" height="8" fill="#d9a6ff" fill-opacity="0.26"/>
+<rect x="76" y="224" width="10" height="8" fill="#d9a6ff" fill-opacity="0.26"/>
+<rect x="87" y="224" width="10" height="8" fill="#d9a6ff" fill-opacity="0.24"/>
+<rect x="98" y="224" width="10" height="8" fill="#d9a6ff" fill-opacity="0.17"/>
+<rect x="43" y="233" width="10" height="8" fill="#d9a6ff" fill-opacity="0.46"/>
+<rect x="54" y="233" width="10" height="8" fill="#d9a6ff" fill-opacity="0.93"/>
+<rect x="65" y="233" width="10" height="8" fill="#d9a6ff" fill-opacity="0.24"/>
+<rect x="43" y="242" width="10" height="8" fill="#d9a6ff" fill-opacity="0.78"/>
+<rect x="54" y="242" width="10" height="8" fill="#d9a6ff" fill-opacity="1.00"/>
+<rect x="65" y="242" width="10" height="8" fill="#d9a6ff" fill-opacity="0.21"/>
+<rect x="43" y="251" width="10" height="8" fill="#d9a6ff" fill-opacity="0.63"/>
+<rect x="54" y="251" width="10" height="8" fill="#d9a6ff" fill-opacity="0.20"/>
+<rect x="43" y="260" width="10" height="8" fill="#d9a6ff" fill-opacity="0.19"/>
+<text x="124" y="196" font-size="10" fill="currentColor" opacity=".6">Y6</text>
+<text x="124" y="314" font-size="10" fill="currentColor" opacity=".6">Y0</text>
+<text x="10" y="327" font-size="10" fill="currentColor" opacity=".7">2,487 个单元</text>
+<text x="150" y="182" font-size="12" font-weight="700" fill="currentColor">突发 TX</text>
+<rect x="150" y="188" width="110" height="126" fill="none" stroke="currentColor" stroke-opacity=".35"/>
+<line x1="150" x2="260" y1="188" y2="188" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="150" x2="260" y1="206" y2="206" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="150" x2="260" y1="224" y2="224" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="150" x2="260" y1="242" y2="242" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="150" x2="260" y1="260" y2="260" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="150" x2="260" y1="278" y2="278" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="150" x2="260" y1="296" y2="296" stroke="currentColor" stroke-opacity=".12"/>
+<rect x="194" y="233" width="10" height="8" fill="#2fb8a8" fill-opacity="0.18"/>
+<rect x="183" y="242" width="10" height="8" fill="#2fb8a8" fill-opacity="0.28"/>
+<rect x="194" y="242" width="10" height="8" fill="#2fb8a8" fill-opacity="0.36"/>
+<rect x="205" y="242" width="10" height="8" fill="#2fb8a8" fill-opacity="0.28"/>
+<rect x="172" y="251" width="10" height="8" fill="#2fb8a8" fill-opacity="0.20"/>
+<rect x="183" y="251" width="10" height="8" fill="#2fb8a8" fill-opacity="0.35"/>
+<rect x="194" y="251" width="10" height="8" fill="#2fb8a8" fill-opacity="0.69"/>
+<rect x="205" y="251" width="10" height="8" fill="#2fb8a8" fill-opacity="0.29"/>
+<rect x="150" y="260" width="10" height="8" fill="#2fb8a8" fill-opacity="0.38"/>
+<rect x="161" y="260" width="10" height="8" fill="#2fb8a8" fill-opacity="0.25"/>
+<rect x="172" y="260" width="10" height="8" fill="#2fb8a8" fill-opacity="0.28"/>
+<rect x="183" y="260" width="10" height="8" fill="#2fb8a8" fill-opacity="0.56"/>
+<rect x="194" y="260" width="10" height="8" fill="#2fb8a8" fill-opacity="0.74"/>
+<rect x="205" y="260" width="10" height="8" fill="#2fb8a8" fill-opacity="1.00"/>
+<rect x="216" y="260" width="10" height="8" fill="#2fb8a8" fill-opacity="0.43"/>
+<rect x="227" y="260" width="10" height="8" fill="#2fb8a8" fill-opacity="0.31"/>
+<rect x="150" y="269" width="10" height="8" fill="#2fb8a8" fill-opacity="0.29"/>
+<rect x="172" y="269" width="10" height="8" fill="#2fb8a8" fill-opacity="0.54"/>
+<rect x="183" y="269" width="10" height="8" fill="#2fb8a8" fill-opacity="0.54"/>
+<rect x="194" y="269" width="10" height="8" fill="#2fb8a8" fill-opacity="0.47"/>
+<rect x="205" y="269" width="10" height="8" fill="#2fb8a8" fill-opacity="0.56"/>
+<rect x="216" y="269" width="10" height="8" fill="#2fb8a8" fill-opacity="0.41"/>
+<rect x="227" y="269" width="10" height="8" fill="#2fb8a8" fill-opacity="0.57"/>
+<rect x="238" y="269" width="10" height="8" fill="#2fb8a8" fill-opacity="0.33"/>
+<rect x="150" y="278" width="10" height="8" fill="#2fb8a8" fill-opacity="0.17"/>
+<rect x="161" y="278" width="10" height="8" fill="#2fb8a8" fill-opacity="0.40"/>
+<rect x="172" y="278" width="10" height="8" fill="#2fb8a8" fill-opacity="0.80"/>
+<rect x="183" y="278" width="10" height="8" fill="#2fb8a8" fill-opacity="0.71"/>
+<rect x="194" y="278" width="10" height="8" fill="#2fb8a8" fill-opacity="0.46"/>
+<rect x="205" y="278" width="10" height="8" fill="#2fb8a8" fill-opacity="0.49"/>
+<rect x="216" y="278" width="10" height="8" fill="#2fb8a8" fill-opacity="0.39"/>
+<rect x="227" y="278" width="10" height="8" fill="#2fb8a8" fill-opacity="0.67"/>
+<rect x="238" y="278" width="10" height="8" fill="#2fb8a8" fill-opacity="0.51"/>
+<rect x="249" y="278" width="10" height="8" fill="#2fb8a8" fill-opacity="0.27"/>
+<rect x="161" y="287" width="10" height="8" fill="#2fb8a8" fill-opacity="0.76"/>
+<rect x="172" y="287" width="10" height="8" fill="#2fb8a8" fill-opacity="0.56"/>
+<rect x="194" y="287" width="10" height="8" fill="#2fb8a8" fill-opacity="0.17"/>
+<rect x="216" y="287" width="10" height="8" fill="#2fb8a8" fill-opacity="0.20"/>
+<rect x="227" y="287" width="10" height="8" fill="#2fb8a8" fill-opacity="0.33"/>
+<rect x="238" y="287" width="10" height="8" fill="#2fb8a8" fill-opacity="0.28"/>
+<rect x="249" y="287" width="10" height="8" fill="#2fb8a8" fill-opacity="0.18"/>
+<rect x="161" y="296" width="10" height="8" fill="#2fb8a8" fill-opacity="0.16"/>
+<text x="264" y="196" font-size="10" fill="currentColor" opacity=".6">Y6</text>
+<text x="264" y="314" font-size="10" fill="currentColor" opacity=".6">Y0</text>
+<text x="150" y="327" font-size="10" fill="currentColor" opacity=".7">9,721 个单元</text>
+<text x="290" y="182" font-size="12" font-weight="700" fill="currentColor">突发 RX</text>
+<rect x="290" y="188" width="110" height="126" fill="none" stroke="currentColor" stroke-opacity=".35"/>
+<line x1="290" x2="400" y1="188" y2="188" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="290" x2="400" y1="206" y2="206" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="290" x2="400" y1="224" y2="224" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="290" x2="400" y1="242" y2="242" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="290" x2="400" y1="260" y2="260" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="290" x2="400" y1="278" y2="278" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="290" x2="400" y1="296" y2="296" stroke="currentColor" stroke-opacity=".12"/>
+<rect x="323" y="242" width="10" height="8" fill="#4fd8c8" fill-opacity="0.17"/>
+<rect x="334" y="242" width="10" height="8" fill="#4fd8c8" fill-opacity="0.17"/>
+<rect x="356" y="242" width="10" height="8" fill="#4fd8c8" fill-opacity="0.17"/>
+<rect x="312" y="251" width="10" height="8" fill="#4fd8c8" fill-opacity="0.28"/>
+<rect x="323" y="251" width="10" height="8" fill="#4fd8c8" fill-opacity="0.35"/>
+<rect x="334" y="251" width="10" height="8" fill="#4fd8c8" fill-opacity="0.26"/>
+<rect x="345" y="251" width="10" height="8" fill="#4fd8c8" fill-opacity="0.32"/>
+<rect x="356" y="251" width="10" height="8" fill="#4fd8c8" fill-opacity="0.31"/>
+<rect x="367" y="251" width="10" height="8" fill="#4fd8c8" fill-opacity="0.20"/>
+<rect x="312" y="260" width="10" height="8" fill="#4fd8c8" fill-opacity="0.29"/>
+<rect x="323" y="260" width="10" height="8" fill="#4fd8c8" fill-opacity="0.59"/>
+<rect x="334" y="260" width="10" height="8" fill="#4fd8c8" fill-opacity="0.68"/>
+<rect x="345" y="260" width="10" height="8" fill="#4fd8c8" fill-opacity="0.67"/>
+<rect x="356" y="260" width="10" height="8" fill="#4fd8c8" fill-opacity="0.91"/>
+<rect x="367" y="260" width="10" height="8" fill="#4fd8c8" fill-opacity="0.92"/>
+<rect x="378" y="260" width="10" height="8" fill="#4fd8c8" fill-opacity="0.94"/>
+<rect x="389" y="260" width="10" height="8" fill="#4fd8c8" fill-opacity="0.47"/>
+<rect x="312" y="269" width="10" height="8" fill="#4fd8c8" fill-opacity="0.45"/>
+<rect x="323" y="269" width="10" height="8" fill="#4fd8c8" fill-opacity="0.66"/>
+<rect x="334" y="269" width="10" height="8" fill="#4fd8c8" fill-opacity="0.70"/>
+<rect x="345" y="269" width="10" height="8" fill="#4fd8c8" fill-opacity="0.37"/>
+<rect x="356" y="269" width="10" height="8" fill="#4fd8c8" fill-opacity="0.29"/>
+<rect x="367" y="269" width="10" height="8" fill="#4fd8c8" fill-opacity="0.26"/>
+<rect x="378" y="269" width="10" height="8" fill="#4fd8c8" fill-opacity="0.39"/>
+<rect x="389" y="269" width="10" height="8" fill="#4fd8c8" fill-opacity="0.20"/>
+<rect x="312" y="278" width="10" height="8" fill="#4fd8c8" fill-opacity="0.96"/>
+<rect x="323" y="278" width="10" height="8" fill="#4fd8c8" fill-opacity="0.38"/>
+<rect x="334" y="278" width="10" height="8" fill="#4fd8c8" fill-opacity="1.00"/>
+<rect x="345" y="278" width="10" height="8" fill="#4fd8c8" fill-opacity="0.47"/>
+<rect x="356" y="278" width="10" height="8" fill="#4fd8c8" fill-opacity="0.39"/>
+<rect x="301" y="287" width="10" height="8" fill="#4fd8c8" fill-opacity="0.42"/>
+<rect x="312" y="287" width="10" height="8" fill="#4fd8c8" fill-opacity="0.41"/>
+<rect x="323" y="287" width="10" height="8" fill="#4fd8c8" fill-opacity="0.51"/>
+<rect x="334" y="287" width="10" height="8" fill="#4fd8c8" fill-opacity="0.97"/>
+<rect x="345" y="287" width="10" height="8" fill="#4fd8c8" fill-opacity="0.54"/>
+<rect x="356" y="287" width="10" height="8" fill="#4fd8c8" fill-opacity="0.38"/>
+<rect x="290" y="296" width="10" height="8" fill="#4fd8c8" fill-opacity="0.61"/>
+<rect x="301" y="296" width="10" height="8" fill="#4fd8c8" fill-opacity="0.77"/>
+<rect x="312" y="296" width="10" height="8" fill="#4fd8c8" fill-opacity="0.28"/>
+<rect x="323" y="296" width="10" height="8" fill="#4fd8c8" fill-opacity="0.39"/>
+<rect x="334" y="296" width="10" height="8" fill="#4fd8c8" fill-opacity="0.37"/>
+<rect x="345" y="296" width="10" height="8" fill="#4fd8c8" fill-opacity="0.33"/>
+<rect x="356" y="296" width="10" height="8" fill="#4fd8c8" fill-opacity="0.26"/>
+<text x="404" y="196" font-size="10" fill="currentColor" opacity=".6">Y6</text>
+<text x="404" y="314" font-size="10" fill="currentColor" opacity=".6">Y0</text>
+<text x="290" y="327" font-size="10" fill="currentColor" opacity=".7">8,817 个单元</text>
+<text x="430" y="182" font-size="12" font-weight="700" fill="currentColor">Tx 插值</text>
+<rect x="430" y="188" width="110" height="126" fill="none" stroke="currentColor" stroke-opacity=".35"/>
+<line x1="430" x2="540" y1="188" y2="188" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="430" x2="540" y1="206" y2="206" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="430" x2="540" y1="224" y2="224" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="430" x2="540" y1="242" y2="242" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="430" x2="540" y1="260" y2="260" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="430" x2="540" y1="278" y2="278" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="430" x2="540" y1="296" y2="296" stroke="currentColor" stroke-opacity=".12"/>
+<rect x="430" y="197" width="10" height="8" fill="#ff3c8e" fill-opacity="0.44"/>
+<rect x="441" y="197" width="10" height="8" fill="#ff3c8e" fill-opacity="0.37"/>
+<rect x="430" y="206" width="10" height="8" fill="#ff3c8e" fill-opacity="0.57"/>
+<rect x="441" y="206" width="10" height="8" fill="#ff3c8e" fill-opacity="0.53"/>
+<rect x="441" y="215" width="10" height="8" fill="#ff3c8e" fill-opacity="0.38"/>
+<rect x="430" y="233" width="10" height="8" fill="#ff3c8e" fill-opacity="0.22"/>
+<rect x="441" y="233" width="10" height="8" fill="#ff3c8e" fill-opacity="0.42"/>
+<rect x="474" y="233" width="10" height="8" fill="#ff3c8e" fill-opacity="0.25"/>
+<rect x="430" y="242" width="10" height="8" fill="#ff3c8e" fill-opacity="0.51"/>
+<rect x="441" y="242" width="10" height="8" fill="#ff3c8e" fill-opacity="0.54"/>
+<rect x="474" y="242" width="10" height="8" fill="#ff3c8e" fill-opacity="0.62"/>
+<rect x="485" y="242" width="10" height="8" fill="#ff3c8e" fill-opacity="0.41"/>
+<rect x="430" y="251" width="10" height="8" fill="#ff3c8e" fill-opacity="0.61"/>
+<rect x="441" y="251" width="10" height="8" fill="#ff3c8e" fill-opacity="0.76"/>
+<rect x="452" y="251" width="10" height="8" fill="#ff3c8e" fill-opacity="0.32"/>
+<rect x="463" y="251" width="10" height="8" fill="#ff3c8e" fill-opacity="0.62"/>
+<rect x="474" y="251" width="10" height="8" fill="#ff3c8e" fill-opacity="0.83"/>
+<rect x="485" y="251" width="10" height="8" fill="#ff3c8e" fill-opacity="0.47"/>
+<rect x="496" y="251" width="10" height="8" fill="#ff3c8e" fill-opacity="0.70"/>
+<rect x="507" y="251" width="10" height="8" fill="#ff3c8e" fill-opacity="0.73"/>
+<rect x="518" y="251" width="10" height="8" fill="#ff3c8e" fill-opacity="0.33"/>
+<rect x="430" y="260" width="10" height="8" fill="#ff3c8e" fill-opacity="0.58"/>
+<rect x="441" y="260" width="10" height="8" fill="#ff3c8e" fill-opacity="0.75"/>
+<rect x="452" y="260" width="10" height="8" fill="#ff3c8e" fill-opacity="0.50"/>
+<rect x="463" y="260" width="10" height="8" fill="#ff3c8e" fill-opacity="0.63"/>
+<rect x="474" y="260" width="10" height="8" fill="#ff3c8e" fill-opacity="0.79"/>
+<rect x="485" y="260" width="10" height="8" fill="#ff3c8e" fill-opacity="0.21"/>
+<rect x="496" y="260" width="10" height="8" fill="#ff3c8e" fill-opacity="0.36"/>
+<rect x="507" y="260" width="10" height="8" fill="#ff3c8e" fill-opacity="0.19"/>
+<rect x="518" y="260" width="10" height="8" fill="#ff3c8e" fill-opacity="0.20"/>
+<rect x="430" y="269" width="10" height="8" fill="#ff3c8e" fill-opacity="0.61"/>
+<rect x="441" y="269" width="10" height="8" fill="#ff3c8e" fill-opacity="0.99"/>
+<rect x="452" y="269" width="10" height="8" fill="#ff3c8e" fill-opacity="0.53"/>
+<rect x="463" y="269" width="10" height="8" fill="#ff3c8e" fill-opacity="1.00"/>
+<rect x="474" y="269" width="10" height="8" fill="#ff3c8e" fill-opacity="0.62"/>
+<rect x="485" y="269" width="10" height="8" fill="#ff3c8e" fill-opacity="0.21"/>
+<rect x="496" y="269" width="10" height="8" fill="#ff3c8e" fill-opacity="0.28"/>
+<rect x="430" y="278" width="10" height="8" fill="#ff3c8e" fill-opacity="0.59"/>
+<rect x="441" y="278" width="10" height="8" fill="#ff3c8e" fill-opacity="0.69"/>
+<rect x="452" y="278" width="10" height="8" fill="#ff3c8e" fill-opacity="0.21"/>
+<rect x="463" y="278" width="10" height="8" fill="#ff3c8e" fill-opacity="0.59"/>
+<rect x="474" y="278" width="10" height="8" fill="#ff3c8e" fill-opacity="0.39"/>
+<rect x="430" y="287" width="10" height="8" fill="#ff3c8e" fill-opacity="0.73"/>
+<rect x="441" y="287" width="10" height="8" fill="#ff3c8e" fill-opacity="0.65"/>
+<rect x="452" y="287" width="10" height="8" fill="#ff3c8e" fill-opacity="0.26"/>
+<rect x="463" y="287" width="10" height="8" fill="#ff3c8e" fill-opacity="0.45"/>
+<rect x="474" y="287" width="10" height="8" fill="#ff3c8e" fill-opacity="0.54"/>
+<rect x="485" y="287" width="10" height="8" fill="#ff3c8e" fill-opacity="0.48"/>
+<rect x="496" y="287" width="10" height="8" fill="#ff3c8e" fill-opacity="0.28"/>
+<rect x="507" y="287" width="10" height="8" fill="#ff3c8e" fill-opacity="0.22"/>
+<rect x="518" y="287" width="10" height="8" fill="#ff3c8e" fill-opacity="0.36"/>
+<rect x="430" y="296" width="10" height="8" fill="#ff3c8e" fill-opacity="0.69"/>
+<rect x="441" y="296" width="10" height="8" fill="#ff3c8e" fill-opacity="0.26"/>
+<rect x="452" y="296" width="10" height="8" fill="#ff3c8e" fill-opacity="0.25"/>
+<rect x="463" y="296" width="10" height="8" fill="#ff3c8e" fill-opacity="0.36"/>
+<rect x="474" y="296" width="10" height="8" fill="#ff3c8e" fill-opacity="0.34"/>
+<rect x="485" y="296" width="10" height="8" fill="#ff3c8e" fill-opacity="0.41"/>
+<rect x="496" y="296" width="10" height="8" fill="#ff3c8e" fill-opacity="0.21"/>
+<rect x="507" y="296" width="10" height="8" fill="#ff3c8e" fill-opacity="0.18"/>
+<rect x="430" y="305" width="10" height="8" fill="#ff3c8e" fill-opacity="0.57"/>
+<rect x="441" y="305" width="10" height="8" fill="#ff3c8e" fill-opacity="0.59"/>
+<rect x="452" y="305" width="10" height="8" fill="#ff3c8e" fill-opacity="0.17"/>
+<rect x="463" y="305" width="10" height="8" fill="#ff3c8e" fill-opacity="0.57"/>
+<rect x="474" y="305" width="10" height="8" fill="#ff3c8e" fill-opacity="0.19"/>
+<rect x="485" y="305" width="10" height="8" fill="#ff3c8e" fill-opacity="0.18"/>
+<rect x="496" y="305" width="10" height="8" fill="#ff3c8e" fill-opacity="0.60"/>
+<rect x="507" y="305" width="10" height="8" fill="#ff3c8e" fill-opacity="0.45"/>
+<text x="544" y="196" font-size="10" fill="currentColor" opacity=".6">Y6</text>
+<text x="544" y="314" font-size="10" fill="currentColor" opacity=".6">Y0</text>
+<text x="430" y="327" font-size="10" fill="currentColor" opacity=".7">6,726 个单元</text>
+<text x="570" y="182" font-size="12" font-weight="700" fill="currentColor">ORx 抽取</text>
+<rect x="570" y="188" width="110" height="126" fill="none" stroke="currentColor" stroke-opacity=".35"/>
+<line x1="570" x2="680" y1="188" y2="188" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="570" x2="680" y1="206" y2="206" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="570" x2="680" y1="224" y2="224" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="570" x2="680" y1="242" y2="242" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="570" x2="680" y1="260" y2="260" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="570" x2="680" y1="278" y2="278" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="570" x2="680" y1="296" y2="296" stroke="currentColor" stroke-opacity=".12"/>
+<rect x="625" y="233" width="10" height="8" fill="#f7e463" fill-opacity="0.24"/>
+<rect x="603" y="242" width="10" height="8" fill="#f7e463" fill-opacity="0.20"/>
+<rect x="614" y="242" width="10" height="8" fill="#f7e463" fill-opacity="0.23"/>
+<rect x="625" y="242" width="10" height="8" fill="#f7e463" fill-opacity="0.26"/>
+<rect x="603" y="251" width="10" height="8" fill="#f7e463" fill-opacity="0.52"/>
+<rect x="614" y="251" width="10" height="8" fill="#f7e463" fill-opacity="0.45"/>
+<rect x="625" y="251" width="10" height="8" fill="#f7e463" fill-opacity="0.57"/>
+<rect x="636" y="251" width="10" height="8" fill="#f7e463" fill-opacity="0.27"/>
+<rect x="647" y="251" width="10" height="8" fill="#f7e463" fill-opacity="0.18"/>
+<rect x="603" y="260" width="10" height="8" fill="#f7e463" fill-opacity="0.65"/>
+<rect x="614" y="260" width="10" height="8" fill="#f7e463" fill-opacity="0.56"/>
+<rect x="625" y="260" width="10" height="8" fill="#f7e463" fill-opacity="0.44"/>
+<rect x="636" y="260" width="10" height="8" fill="#f7e463" fill-opacity="0.40"/>
+<rect x="647" y="260" width="10" height="8" fill="#f7e463" fill-opacity="0.57"/>
+<rect x="603" y="269" width="10" height="8" fill="#f7e463" fill-opacity="0.23"/>
+<rect x="614" y="269" width="10" height="8" fill="#f7e463" fill-opacity="0.17"/>
+<rect x="625" y="269" width="10" height="8" fill="#f7e463" fill-opacity="0.47"/>
+<rect x="636" y="269" width="10" height="8" fill="#f7e463" fill-opacity="0.43"/>
+<rect x="647" y="269" width="10" height="8" fill="#f7e463" fill-opacity="0.26"/>
+<rect x="658" y="269" width="10" height="8" fill="#f7e463" fill-opacity="0.53"/>
+<rect x="581" y="278" width="10" height="8" fill="#f7e463" fill-opacity="0.25"/>
+<rect x="592" y="278" width="10" height="8" fill="#f7e463" fill-opacity="0.18"/>
+<rect x="603" y="278" width="10" height="8" fill="#f7e463" fill-opacity="0.49"/>
+<rect x="614" y="278" width="10" height="8" fill="#f7e463" fill-opacity="0.37"/>
+<rect x="625" y="278" width="10" height="8" fill="#f7e463" fill-opacity="0.37"/>
+<rect x="636" y="278" width="10" height="8" fill="#f7e463" fill-opacity="0.62"/>
+<rect x="647" y="278" width="10" height="8" fill="#f7e463" fill-opacity="0.73"/>
+<rect x="658" y="278" width="10" height="8" fill="#f7e463" fill-opacity="0.58"/>
+<rect x="581" y="287" width="10" height="8" fill="#f7e463" fill-opacity="0.32"/>
+<rect x="592" y="287" width="10" height="8" fill="#f7e463" fill-opacity="0.40"/>
+<rect x="603" y="287" width="10" height="8" fill="#f7e463" fill-opacity="0.83"/>
+<rect x="614" y="287" width="10" height="8" fill="#f7e463" fill-opacity="0.49"/>
+<rect x="625" y="287" width="10" height="8" fill="#f7e463" fill-opacity="0.55"/>
+<rect x="636" y="287" width="10" height="8" fill="#f7e463" fill-opacity="0.79"/>
+<rect x="647" y="287" width="10" height="8" fill="#f7e463" fill-opacity="0.46"/>
+<rect x="658" y="287" width="10" height="8" fill="#f7e463" fill-opacity="0.50"/>
+<rect x="581" y="296" width="10" height="8" fill="#f7e463" fill-opacity="0.44"/>
+<rect x="603" y="296" width="10" height="8" fill="#f7e463" fill-opacity="0.21"/>
+<rect x="614" y="296" width="10" height="8" fill="#f7e463" fill-opacity="0.33"/>
+<rect x="625" y="296" width="10" height="8" fill="#f7e463" fill-opacity="0.36"/>
+<rect x="636" y="296" width="10" height="8" fill="#f7e463" fill-opacity="0.71"/>
+<rect x="647" y="296" width="10" height="8" fill="#f7e463" fill-opacity="0.46"/>
+<rect x="658" y="296" width="10" height="8" fill="#f7e463" fill-opacity="0.17"/>
+<rect x="592" y="305" width="10" height="8" fill="#f7e463" fill-opacity="0.42"/>
+<rect x="603" y="305" width="10" height="8" fill="#f7e463" fill-opacity="0.50"/>
+<rect x="614" y="305" width="10" height="8" fill="#f7e463" fill-opacity="0.55"/>
+<rect x="625" y="305" width="10" height="8" fill="#f7e463" fill-opacity="0.38"/>
+<rect x="636" y="305" width="10" height="8" fill="#f7e463" fill-opacity="1.00"/>
+<rect x="647" y="305" width="10" height="8" fill="#f7e463" fill-opacity="0.90"/>
+<rect x="658" y="305" width="10" height="8" fill="#f7e463" fill-opacity="0.22"/>
+<text x="684" y="196" font-size="10" fill="currentColor" opacity=".6">Y6</text>
+<text x="684" y="314" font-size="10" fill="currentColor" opacity=".6">Y0</text>
+<text x="570" y="327" font-size="10" fill="currentColor" opacity=".7">4,663 个单元</text>
+<text x="10" y="348" font-size="12" font-weight="700" fill="currentColor">DBG 测量</text>
+<rect x="10" y="354" width="110" height="126" fill="none" stroke="currentColor" stroke-opacity=".35"/>
+<line x1="10" x2="120" y1="354" y2="354" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="10" x2="120" y1="372" y2="372" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="10" x2="120" y1="390" y2="390" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="10" x2="120" y1="408" y2="408" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="10" x2="120" y1="426" y2="426" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="10" x2="120" y1="444" y2="444" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="10" x2="120" y1="462" y2="462" stroke="currentColor" stroke-opacity=".12"/>
+<rect x="43" y="399" width="10" height="8" fill="#ffa23c" fill-opacity="0.22"/>
+<rect x="54" y="399" width="10" height="8" fill="#ffa23c" fill-opacity="0.18"/>
+<rect x="65" y="399" width="10" height="8" fill="#ffa23c" fill-opacity="0.73"/>
+<rect x="76" y="399" width="10" height="8" fill="#ffa23c" fill-opacity="0.77"/>
+<rect x="87" y="399" width="10" height="8" fill="#ffa23c" fill-opacity="0.65"/>
+<rect x="98" y="399" width="10" height="8" fill="#ffa23c" fill-opacity="0.27"/>
+<rect x="21" y="408" width="10" height="8" fill="#ffa23c" fill-opacity="0.22"/>
+<rect x="32" y="408" width="10" height="8" fill="#ffa23c" fill-opacity="0.22"/>
+<rect x="43" y="408" width="10" height="8" fill="#ffa23c" fill-opacity="0.40"/>
+<rect x="54" y="408" width="10" height="8" fill="#ffa23c" fill-opacity="0.43"/>
+<rect x="65" y="408" width="10" height="8" fill="#ffa23c" fill-opacity="0.92"/>
+<rect x="76" y="408" width="10" height="8" fill="#ffa23c" fill-opacity="0.97"/>
+<rect x="87" y="408" width="10" height="8" fill="#ffa23c" fill-opacity="0.91"/>
+<rect x="98" y="408" width="10" height="8" fill="#ffa23c" fill-opacity="0.91"/>
+<rect x="109" y="408" width="10" height="8" fill="#ffa23c" fill-opacity="0.16"/>
+<rect x="21" y="417" width="10" height="8" fill="#ffa23c" fill-opacity="0.23"/>
+<rect x="32" y="417" width="10" height="8" fill="#ffa23c" fill-opacity="0.20"/>
+<rect x="43" y="417" width="10" height="8" fill="#ffa23c" fill-opacity="0.35"/>
+<rect x="54" y="417" width="10" height="8" fill="#ffa23c" fill-opacity="0.60"/>
+<rect x="65" y="417" width="10" height="8" fill="#ffa23c" fill-opacity="0.90"/>
+<rect x="76" y="417" width="10" height="8" fill="#ffa23c" fill-opacity="1.00"/>
+<rect x="87" y="417" width="10" height="8" fill="#ffa23c" fill-opacity="0.93"/>
+<rect x="98" y="417" width="10" height="8" fill="#ffa23c" fill-opacity="0.60"/>
+<rect x="32" y="426" width="10" height="8" fill="#ffa23c" fill-opacity="0.24"/>
+<rect x="43" y="426" width="10" height="8" fill="#ffa23c" fill-opacity="0.37"/>
+<rect x="54" y="426" width="10" height="8" fill="#ffa23c" fill-opacity="0.37"/>
+<rect x="65" y="426" width="10" height="8" fill="#ffa23c" fill-opacity="0.54"/>
+<rect x="76" y="426" width="10" height="8" fill="#ffa23c" fill-opacity="0.79"/>
+<rect x="87" y="426" width="10" height="8" fill="#ffa23c" fill-opacity="0.62"/>
+<rect x="98" y="426" width="10" height="8" fill="#ffa23c" fill-opacity="0.44"/>
+<text x="124" y="362" font-size="10" fill="currentColor" opacity=".6">Y6</text>
+<text x="124" y="480" font-size="10" fill="currentColor" opacity=".6">Y0</text>
+<text x="10" y="493" font-size="10" fill="currentColor" opacity=".7">23,467 个单元</text>
+<text x="150" y="348" font-size="12" font-weight="700" fill="currentColor">寄存器</text>
+<rect x="150" y="354" width="110" height="126" fill="none" stroke="currentColor" stroke-opacity=".35"/>
+<line x1="150" x2="260" y1="354" y2="354" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="150" x2="260" y1="372" y2="372" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="150" x2="260" y1="390" y2="390" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="150" x2="260" y1="408" y2="408" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="150" x2="260" y1="426" y2="426" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="150" x2="260" y1="444" y2="444" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="150" x2="260" y1="462" y2="462" stroke="currentColor" stroke-opacity=".12"/>
+<rect x="172" y="381" width="10" height="8" fill="#c9b26a" fill-opacity="0.36"/>
+<rect x="183" y="381" width="10" height="8" fill="#c9b26a" fill-opacity="0.31"/>
+<rect x="150" y="390" width="10" height="8" fill="#c9b26a" fill-opacity="0.24"/>
+<rect x="161" y="390" width="10" height="8" fill="#c9b26a" fill-opacity="0.32"/>
+<rect x="172" y="390" width="10" height="8" fill="#c9b26a" fill-opacity="0.45"/>
+<rect x="183" y="390" width="10" height="8" fill="#c9b26a" fill-opacity="0.43"/>
+<rect x="194" y="390" width="10" height="8" fill="#c9b26a" fill-opacity="0.28"/>
+<rect x="150" y="399" width="10" height="8" fill="#c9b26a" fill-opacity="0.19"/>
+<rect x="161" y="399" width="10" height="8" fill="#c9b26a" fill-opacity="0.37"/>
+<rect x="172" y="399" width="10" height="8" fill="#c9b26a" fill-opacity="0.70"/>
+<rect x="183" y="399" width="10" height="8" fill="#c9b26a" fill-opacity="0.65"/>
+<rect x="194" y="399" width="10" height="8" fill="#c9b26a" fill-opacity="1.00"/>
+<rect x="205" y="399" width="10" height="8" fill="#c9b26a" fill-opacity="0.26"/>
+<rect x="216" y="399" width="10" height="8" fill="#c9b26a" fill-opacity="0.39"/>
+<rect x="227" y="399" width="10" height="8" fill="#c9b26a" fill-opacity="0.20"/>
+<rect x="150" y="408" width="10" height="8" fill="#c9b26a" fill-opacity="0.39"/>
+<rect x="161" y="408" width="10" height="8" fill="#c9b26a" fill-opacity="0.47"/>
+<rect x="172" y="408" width="10" height="8" fill="#c9b26a" fill-opacity="0.92"/>
+<rect x="183" y="408" width="10" height="8" fill="#c9b26a" fill-opacity="0.97"/>
+<rect x="194" y="408" width="10" height="8" fill="#c9b26a" fill-opacity="0.95"/>
+<rect x="205" y="408" width="10" height="8" fill="#c9b26a" fill-opacity="0.51"/>
+<rect x="216" y="408" width="10" height="8" fill="#c9b26a" fill-opacity="0.54"/>
+<rect x="227" y="408" width="10" height="8" fill="#c9b26a" fill-opacity="0.60"/>
+<rect x="150" y="417" width="10" height="8" fill="#c9b26a" fill-opacity="0.29"/>
+<rect x="161" y="417" width="10" height="8" fill="#c9b26a" fill-opacity="0.55"/>
+<rect x="172" y="417" width="10" height="8" fill="#c9b26a" fill-opacity="0.62"/>
+<rect x="183" y="417" width="10" height="8" fill="#c9b26a" fill-opacity="0.48"/>
+<rect x="194" y="417" width="10" height="8" fill="#c9b26a" fill-opacity="0.20"/>
+<rect x="216" y="417" width="10" height="8" fill="#c9b26a" fill-opacity="0.18"/>
+<rect x="227" y="417" width="10" height="8" fill="#c9b26a" fill-opacity="0.16"/>
+<rect x="150" y="426" width="10" height="8" fill="#c9b26a" fill-opacity="0.39"/>
+<rect x="161" y="426" width="10" height="8" fill="#c9b26a" fill-opacity="0.52"/>
+<rect x="172" y="426" width="10" height="8" fill="#c9b26a" fill-opacity="0.52"/>
+<rect x="183" y="426" width="10" height="8" fill="#c9b26a" fill-opacity="0.36"/>
+<rect x="194" y="426" width="10" height="8" fill="#c9b26a" fill-opacity="0.51"/>
+<rect x="194" y="435" width="10" height="8" fill="#c9b26a" fill-opacity="0.18"/>
+<text x="264" y="362" font-size="10" fill="currentColor" opacity=".6">Y6</text>
+<text x="264" y="480" font-size="10" fill="currentColor" opacity=".6">Y0</text>
+<text x="150" y="493" font-size="10" fill="currentColor" opacity=".7">7,526 个单元</text>
+<text x="290" y="348" font-size="12" font-weight="700" fill="currentColor">10G UDP</text>
+<rect x="290" y="354" width="110" height="126" fill="none" stroke="currentColor" stroke-opacity=".35"/>
+<line x1="290" x2="400" y1="354" y2="354" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="290" x2="400" y1="372" y2="372" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="290" x2="400" y1="390" y2="390" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="290" x2="400" y1="408" y2="408" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="290" x2="400" y1="426" y2="426" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="290" x2="400" y1="444" y2="444" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="290" x2="400" y1="462" y2="462" stroke="currentColor" stroke-opacity=".12"/>
+<rect x="323" y="363" width="10" height="8" fill="#7fc63b" fill-opacity="0.18"/>
+<rect x="334" y="363" width="10" height="8" fill="#7fc63b" fill-opacity="0.17"/>
+<rect x="290" y="372" width="10" height="8" fill="#7fc63b" fill-opacity="0.19"/>
+<rect x="301" y="372" width="10" height="8" fill="#7fc63b" fill-opacity="0.16"/>
+<rect x="312" y="372" width="10" height="8" fill="#7fc63b" fill-opacity="0.17"/>
+<rect x="345" y="372" width="10" height="8" fill="#7fc63b" fill-opacity="0.17"/>
+<rect x="356" y="372" width="10" height="8" fill="#7fc63b" fill-opacity="0.26"/>
+<rect x="367" y="372" width="10" height="8" fill="#7fc63b" fill-opacity="0.44"/>
+<rect x="378" y="372" width="10" height="8" fill="#7fc63b" fill-opacity="0.16"/>
+<rect x="290" y="381" width="10" height="8" fill="#7fc63b" fill-opacity="1.00"/>
+<rect x="301" y="381" width="10" height="8" fill="#7fc63b" fill-opacity="0.88"/>
+<rect x="312" y="381" width="10" height="8" fill="#7fc63b" fill-opacity="0.73"/>
+<rect x="323" y="381" width="10" height="8" fill="#7fc63b" fill-opacity="0.83"/>
+<rect x="334" y="381" width="10" height="8" fill="#7fc63b" fill-opacity="0.26"/>
+<rect x="345" y="381" width="10" height="8" fill="#7fc63b" fill-opacity="0.22"/>
+<rect x="356" y="381" width="10" height="8" fill="#7fc63b" fill-opacity="0.38"/>
+<rect x="367" y="381" width="10" height="8" fill="#7fc63b" fill-opacity="0.89"/>
+<rect x="378" y="381" width="10" height="8" fill="#7fc63b" fill-opacity="0.47"/>
+<rect x="290" y="390" width="10" height="8" fill="#7fc63b" fill-opacity="0.63"/>
+<rect x="301" y="390" width="10" height="8" fill="#7fc63b" fill-opacity="0.63"/>
+<rect x="312" y="390" width="10" height="8" fill="#7fc63b" fill-opacity="0.58"/>
+<rect x="323" y="390" width="10" height="8" fill="#7fc63b" fill-opacity="0.80"/>
+<rect x="334" y="390" width="10" height="8" fill="#7fc63b" fill-opacity="0.43"/>
+<rect x="345" y="390" width="10" height="8" fill="#7fc63b" fill-opacity="0.23"/>
+<rect x="356" y="390" width="10" height="8" fill="#7fc63b" fill-opacity="0.19"/>
+<rect x="367" y="390" width="10" height="8" fill="#7fc63b" fill-opacity="0.38"/>
+<rect x="378" y="390" width="10" height="8" fill="#7fc63b" fill-opacity="0.31"/>
+<rect x="290" y="399" width="10" height="8" fill="#7fc63b" fill-opacity="0.31"/>
+<rect x="301" y="399" width="10" height="8" fill="#7fc63b" fill-opacity="0.60"/>
+<rect x="312" y="399" width="10" height="8" fill="#7fc63b" fill-opacity="0.28"/>
+<rect x="323" y="399" width="10" height="8" fill="#7fc63b" fill-opacity="0.34"/>
+<rect x="334" y="399" width="10" height="8" fill="#7fc63b" fill-opacity="0.19"/>
+<rect x="345" y="399" width="10" height="8" fill="#7fc63b" fill-opacity="0.22"/>
+<rect x="356" y="399" width="10" height="8" fill="#7fc63b" fill-opacity="0.21"/>
+<rect x="367" y="399" width="10" height="8" fill="#7fc63b" fill-opacity="0.25"/>
+<rect x="290" y="408" width="10" height="8" fill="#7fc63b" fill-opacity="0.43"/>
+<rect x="301" y="408" width="10" height="8" fill="#7fc63b" fill-opacity="0.41"/>
+<rect x="323" y="408" width="10" height="8" fill="#7fc63b" fill-opacity="0.17"/>
+<rect x="334" y="408" width="10" height="8" fill="#7fc63b" fill-opacity="0.16"/>
+<text x="404" y="362" font-size="10" fill="currentColor" opacity=".6">Y6</text>
+<text x="404" y="480" font-size="10" fill="currentColor" opacity=".6">Y0</text>
+<text x="290" y="493" font-size="10" fill="currentColor" opacity=".7">15,364 个单元</text>
+<text x="430" y="348" font-size="12" font-weight="700" fill="currentColor">1GbE UDP</text>
+<rect x="430" y="354" width="110" height="126" fill="none" stroke="currentColor" stroke-opacity=".35"/>
+<line x1="430" x2="540" y1="354" y2="354" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="430" x2="540" y1="372" y2="372" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="430" x2="540" y1="390" y2="390" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="430" x2="540" y1="408" y2="408" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="430" x2="540" y1="426" y2="426" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="430" x2="540" y1="444" y2="444" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="430" x2="540" y1="462" y2="462" stroke="currentColor" stroke-opacity=".12"/>
+<rect x="430" y="390" width="10" height="8" fill="#ff8fc4" fill-opacity="0.60"/>
+<rect x="441" y="390" width="10" height="8" fill="#ff8fc4" fill-opacity="0.78"/>
+<rect x="452" y="390" width="10" height="8" fill="#ff8fc4" fill-opacity="0.55"/>
+<rect x="463" y="390" width="10" height="8" fill="#ff8fc4" fill-opacity="0.32"/>
+<rect x="430" y="399" width="10" height="8" fill="#ff8fc4" fill-opacity="1.00"/>
+<rect x="441" y="399" width="10" height="8" fill="#ff8fc4" fill-opacity="0.73"/>
+<rect x="452" y="399" width="10" height="8" fill="#ff8fc4" fill-opacity="0.54"/>
+<rect x="463" y="399" width="10" height="8" fill="#ff8fc4" fill-opacity="0.46"/>
+<rect x="474" y="399" width="10" height="8" fill="#ff8fc4" fill-opacity="0.18"/>
+<rect x="430" y="408" width="10" height="8" fill="#ff8fc4" fill-opacity="0.90"/>
+<rect x="441" y="408" width="10" height="8" fill="#ff8fc4" fill-opacity="0.47"/>
+<rect x="452" y="408" width="10" height="8" fill="#ff8fc4" fill-opacity="0.23"/>
+<rect x="430" y="417" width="10" height="8" fill="#ff8fc4" fill-opacity="0.72"/>
+<rect x="441" y="417" width="10" height="8" fill="#ff8fc4" fill-opacity="0.29"/>
+<rect x="430" y="426" width="10" height="8" fill="#ff8fc4" fill-opacity="0.34"/>
+<rect x="441" y="426" width="10" height="8" fill="#ff8fc4" fill-opacity="0.33"/>
+<rect x="452" y="426" width="10" height="8" fill="#ff8fc4" fill-opacity="0.36"/>
+<rect x="441" y="435" width="10" height="8" fill="#ff8fc4" fill-opacity="0.20"/>
+<rect x="452" y="435" width="10" height="8" fill="#ff8fc4" fill-opacity="0.28"/>
+<rect x="463" y="435" width="10" height="8" fill="#ff8fc4" fill-opacity="0.26"/>
+<rect x="463" y="444" width="10" height="8" fill="#ff8fc4" fill-opacity="0.19"/>
+<text x="544" y="362" font-size="10" fill="currentColor" opacity=".6">Y6</text>
+<text x="544" y="480" font-size="10" fill="currentColor" opacity=".6">Y0</text>
+<text x="430" y="493" font-size="10" fill="currentColor" opacity=".7">12,362 个单元</text>
+<text x="570" y="348" font-size="12" font-weight="700" fill="currentColor">MicroBlaze</text>
+<rect x="570" y="354" width="110" height="126" fill="none" stroke="currentColor" stroke-opacity=".35"/>
+<line x1="570" x2="680" y1="354" y2="354" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="570" x2="680" y1="372" y2="372" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="570" x2="680" y1="390" y2="390" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="570" x2="680" y1="408" y2="408" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="570" x2="680" y1="426" y2="426" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="570" x2="680" y1="444" y2="444" stroke="currentColor" stroke-opacity=".12"/>
+<line x1="570" x2="680" y1="462" y2="462" stroke="currentColor" stroke-opacity=".12"/>
+<rect x="592" y="435" width="10" height="8" fill="#b38cff" fill-opacity="0.34"/>
+<rect x="581" y="444" width="10" height="8" fill="#b38cff" fill-opacity="0.22"/>
+<rect x="592" y="444" width="10" height="8" fill="#b38cff" fill-opacity="0.22"/>
+<rect x="603" y="444" width="10" height="8" fill="#b38cff" fill-opacity="0.23"/>
+<rect x="570" y="453" width="10" height="8" fill="#b38cff" fill-opacity="0.16"/>
+<rect x="581" y="453" width="10" height="8" fill="#b38cff" fill-opacity="0.26"/>
+<rect x="592" y="453" width="10" height="8" fill="#b38cff" fill-opacity="0.16"/>
+<rect x="603" y="453" width="10" height="8" fill="#b38cff" fill-opacity="0.35"/>
+<rect x="581" y="462" width="10" height="8" fill="#b38cff" fill-opacity="0.21"/>
+<rect x="592" y="462" width="10" height="8" fill="#b38cff" fill-opacity="0.24"/>
+<rect x="603" y="462" width="10" height="8" fill="#b38cff" fill-opacity="0.70"/>
+<rect x="614" y="462" width="10" height="8" fill="#b38cff" fill-opacity="0.85"/>
+<rect x="625" y="462" width="10" height="8" fill="#b38cff" fill-opacity="0.89"/>
+<rect x="636" y="462" width="10" height="8" fill="#b38cff" fill-opacity="0.73"/>
+<rect x="647" y="462" width="10" height="8" fill="#b38cff" fill-opacity="0.30"/>
+<rect x="581" y="471" width="10" height="8" fill="#b38cff" fill-opacity="0.39"/>
+<rect x="592" y="471" width="10" height="8" fill="#b38cff" fill-opacity="0.66"/>
+<rect x="603" y="471" width="10" height="8" fill="#b38cff" fill-opacity="0.99"/>
+<rect x="614" y="471" width="10" height="8" fill="#b38cff" fill-opacity="1.00"/>
+<rect x="625" y="471" width="10" height="8" fill="#b38cff" fill-opacity="0.99"/>
+<rect x="636" y="471" width="10" height="8" fill="#b38cff" fill-opacity="0.60"/>
+<text x="684" y="362" font-size="10" fill="currentColor" opacity=".6">Y6</text>
+<text x="684" y="480" font-size="10" fill="currentColor" opacity=".6">Y0</text>
+<text x="570" y="493" font-size="10" fill="currentColor" opacity=".7">7,868 个单元</text>
+</svg><figcaption>图 3　15 个模块在器件上的分布（每格 16 列 × 25 行切片，颜色越深越密）。上为器件顶部（Y6，JESD），下为底部（Y0，DDR3）。</figcaption></figure>
+<figure class="scroll"><svg viewBox="0 0 720 446" role="img" aria-label="14 个时钟区域的 BRAM 和 DSP 占用：底部两行的 BRAM 已满，DSP 集中在下半部">
+<rect x="60" y="368" width="224" height="52" rx="4" fill="#e8452c" fill-opacity="0.75" stroke="currentColor" stroke-opacity=".3"/>
+<text x="68" y="386" font-size="12" font-weight="700" fill="currentColor">X0Y0</text>
+<text x="68" y="404" font-size="12" fill="currentColor">BRAM 30/30 · DSP 49/60</text>
+<rect x="290" y="368" width="224" height="52" rx="4" fill="#e8452c" fill-opacity="0.75" stroke="currentColor" stroke-opacity=".3"/>
+<text x="298" y="386" font-size="12" font-weight="700" fill="currentColor">X1Y0</text>
+<text x="298" y="404" font-size="12" fill="currentColor">BRAM 40/40 · DSP 48/60</text>
+<rect x="60" y="310" width="224" height="52" rx="4" fill="#e8452c" fill-opacity="0.75" stroke="currentColor" stroke-opacity=".3"/>
+<text x="68" y="328" font-size="12" font-weight="700" fill="currentColor">X0Y1</text>
+<text x="68" y="346" font-size="12" fill="currentColor">BRAM 30/30 · DSP 57/60</text>
+<rect x="290" y="310" width="224" height="52" rx="4" fill="#f7a33c" fill-opacity="0.68" stroke="currentColor" stroke-opacity=".3"/>
+<text x="298" y="328" font-size="12" font-weight="700" fill="currentColor">X1Y1</text>
+<text x="298" y="346" font-size="12" fill="currentColor">BRAM 35/40 · DSP 51/60</text>
+<rect x="60" y="252" width="224" height="52" rx="4" fill="#f7a33c" fill-opacity="0.73" stroke="currentColor" stroke-opacity=".3"/>
+<text x="68" y="270" font-size="12" font-weight="700" fill="currentColor">X0Y2</text>
+<text x="68" y="288" font-size="12" fill="currentColor">BRAM 29/30 · DSP 58/60</text>
+<rect x="290" y="252" width="224" height="52" rx="4" fill="#4fc1c6" fill-opacity="0.58" stroke="currentColor" stroke-opacity=".3"/>
+<text x="298" y="270" font-size="12" font-weight="700" fill="currentColor">X1Y2</text>
+<text x="298" y="288" font-size="12" fill="currentColor">BRAM 29/40 · DSP 42/60</text>
+<rect x="60" y="194" width="224" height="52" rx="4" fill="#4fc1c6" fill-opacity="0.65" stroke="currentColor" stroke-opacity=".3"/>
+<text x="68" y="212" font-size="12" font-weight="700" fill="currentColor">X0Y3</text>
+<text x="68" y="230" font-size="12" fill="currentColor">BRAM 25/30 · DSP 49/60</text>
+<rect x="290" y="194" width="224" height="52" rx="4" fill="#4fc1c6" fill-opacity="0.63" stroke="currentColor" stroke-opacity=".3"/>
+<text x="298" y="212" font-size="12" font-weight="700" fill="currentColor">X1Y3</text>
+<text x="298" y="230" font-size="12" fill="currentColor">BRAM 20/25 · DSP 40/60</text>
+<rect x="60" y="136" width="224" height="52" rx="4" fill="#f7a33c" fill-opacity="0.73" stroke="currentColor" stroke-opacity=".3"/>
+<text x="68" y="154" font-size="12" font-weight="700" fill="currentColor">X0Y4</text>
+<text x="68" y="172" font-size="12" fill="currentColor">BRAM 29/30 · DSP 6/60</text>
+<rect x="290" y="136" width="224" height="52" rx="4" fill="#f7a33c" fill-opacity="0.71" stroke="currentColor" stroke-opacity=".3"/>
+<text x="298" y="154" font-size="12" font-weight="700" fill="currentColor">X1Y4</text>
+<text x="298" y="172" font-size="12" fill="currentColor">BRAM 28/30 · DSP 2/60</text>
+<rect x="60" y="78" width="224" height="52" rx="4" fill="#f7a33c" fill-opacity="0.69" stroke="currentColor" stroke-opacity=".3"/>
+<text x="68" y="96" font-size="12" font-weight="700" fill="currentColor">X0Y5</text>
+<text x="68" y="114" font-size="12" fill="currentColor">BRAM 27/30 · DSP 14/60</text>
+<rect x="290" y="78" width="224" height="52" rx="4" fill="#e8452c" fill-opacity="0.75" stroke="currentColor" stroke-opacity=".3"/>
+<text x="298" y="96" font-size="12" font-weight="700" fill="currentColor">X1Y5</text>
+<text x="298" y="114" font-size="12" fill="currentColor">BRAM 30/30 · DSP 0/60</text>
+<rect x="60" y="20" width="224" height="52" rx="4" fill="#f7a33c" fill-opacity="0.67" stroke="currentColor" stroke-opacity=".3"/>
+<text x="68" y="38" font-size="12" font-weight="700" fill="currentColor">X0Y6</text>
+<text x="68" y="56" font-size="12" fill="currentColor">BRAM 26/30 · DSP 15/60</text>
+<rect x="290" y="20" width="224" height="52" rx="4" fill="#4fc1c6" fill-opacity="0.39" stroke="currentColor" stroke-opacity=".3"/>
+<text x="298" y="38" font-size="12" font-weight="700" fill="currentColor">X1Y6</text>
+<text x="298" y="56" font-size="12" fill="currentColor">BRAM 12/30 · DSP 8/60</text>
+<text x="526" y="50" font-size="12" fill="currentColor" opacity=".8">GTX 118 · JESD</text>
+<text x="50" y="50" font-size="12" text-anchor="end" fill="currentColor" opacity=".7">Y6</text>
+<text x="526" y="108" font-size="12" fill="currentColor" opacity=".8">GTX 117 · SFP+</text>
+<text x="50" y="108" font-size="12" text-anchor="end" fill="currentColor" opacity=".7">Y5</text>
+<text x="526" y="166" font-size="12" fill="currentColor" opacity=".8">GTX 116 · PCIe</text>
+<text x="50" y="166" font-size="12" text-anchor="end" fill="currentColor" opacity=".7">Y4</text>
+<text x="526" y="224" font-size="12" fill="currentColor" opacity=".8">GTX 115 · PCIe</text>
+<text x="50" y="224" font-size="12" text-anchor="end" fill="currentColor" opacity=".7">Y3</text>
+<text x="526" y="282" font-size="12" fill="currentColor" opacity=".8">DDR3 I/O</text>
+<text x="50" y="282" font-size="12" text-anchor="end" fill="currentColor" opacity=".7">Y2</text>
+<text x="526" y="340" font-size="12" fill="currentColor" opacity=".8">DDR3 I/O</text>
+<text x="50" y="340" font-size="12" text-anchor="end" fill="currentColor" opacity=".7">Y1</text>
+<text x="526" y="398" font-size="12" fill="currentColor" opacity=".8">DDR3 I/O</text>
+<text x="50" y="398" font-size="12" text-anchor="end" fill="currentColor" opacity=".7">Y0</text>
+</svg><figcaption>图 3b　14 个时钟区域的 BRAM / DSP 占用（report_clock_utilization）。红 = BRAM 已满。X0Y0、X1Y0、X0Y1、X1Y5 四个区域 BRAM 100 %，下半部 DSP 达 80–95 %。dev_clk、pkt_clk 和 100 MHz 时钟都铺满全部 14 个区域。</figcaption></figure>
+</section>
+
+<section id="res">
+<h2>资源：BRAM 和 slice 到顶，LUT、DSP、触发器还有一半</h2>
+<div class="bars"><div class="bar"><span>Slice<br><span class="note">46,468 / 50,950</span></span><div class="track"><div class="fill" style="width:91.2%;background:var(--red)"></div><div class="mark" style="left:85%" title="85 %"></div></div><b>91.2 %</b></div><div class="bar"><span>Block RAM 块<br><span class="note">401 / 445</span></span><div class="track"><div class="fill" style="width:90.1%;background:var(--red)"></div><div class="mark" style="left:85%" title="85 %"></div></div><b>90.1 %</b></div><div class="bar"><span>LUT<br><span class="note">115,847 / 203,800</span></span><div class="track"><div class="fill" style="width:56.8%;background:var(--yel)"></div><div class="mark" style="left:85%" title="85 %"></div></div><b>56.8 %</b></div><div class="bar"><span>其中 LUT 作 RAM/SRL<br><span class="note">13,481 / 64,000</span></span><div class="track"><div class="fill" style="width:21.1%;background:var(--teal)"></div><div class="mark" style="left:85%" title="85 %"></div></div><b>21.1 %</b></div><div class="bar"><span>DSP48<br><span class="note">439 / 840</span></span><div class="track"><div class="fill" style="width:52.3%;background:var(--teal)"></div><div class="mark" style="left:85%" title="85 %"></div></div><b>52.3 %</b></div><div class="bar"><span>触发器<br><span class="note">161,465 / 407,600</span></span><div class="track"><div class="fill" style="width:39.6%;background:var(--teal)"></div><div class="mark" style="left:85%" title="85 %"></div></div><b>39.6 %</b></div><div class="bar"><span>GTX 通道<br><span class="note">13 / 16</span></span><div class="track"><div class="fill" style="width:81.2%;background:var(--yel)"></div><div class="mark" style="left:85%" title="85 %"></div></div><b>81.2 %</b></div><div class="bar"><span>全局时钟 BUFG<br><span class="note">20 / 32</span></span><div class="track"><div class="fill" style="width:62.5%;background:var(--teal)"></div><div class="mark" style="left:85%" title="85 %"></div></div><b>62.5 %</b></div></div>
+<p class="note">竖线 = 85 %，超过后布线和时序通常明显变难。</p>
+<h3>谁用了资源（实测，分层资源报告）</h3>
+<div class="scroll"><table class="stack"><thead><tr><th>顶层模块</th><th>LUT</th><th>触发器</th><th>RAMB36</th><th>DSP</th></tr></thead><tbody><tr><td><i style="display:inline-block;width:10px;height:10px;background:var(--dev);margin-right:6px"></i>dp_core（自研数据通路，合计）</td><td class="n">35,803</td><td class="n">67,323</td><td class="n">315</td><td class="n">419</td></tr><tr><td><i style="display:inline-block;width:10px;height:10px;background:var(--pcie);margin-right:6px"></i>XDMA</td><td class="n">21,921</td><td class="n">22,893</td><td class="n">33</td><td class="n">0</td></tr><tr><td><i style="display:inline-block;width:10px;height:10px;background:var(--red);margin-right:6px"></i>DDR 侧 SmartConnect（4 个主口 → MIG）</td><td class="n">16,586</td><td class="n">23,812</td><td class="n">0</td><td class="n">0</td></tr><tr><td><i style="display:inline-block;width:10px;height:10px;background:var(--red);margin-right:6px"></i>ADI Tx TPL 核（含 16 个 DDS）</td><td class="n">13,000</td><td class="n">15,283</td><td class="n">0</td><td class="n">16</td></tr><tr><td><i style="display:inline-block;width:10px;height:10px;background:var(--ui);margin-right:6px"></i>MIG DDR3 控制器</td><td class="n">11,344</td><td class="n">8,937</td><td class="n">0</td><td class="n">0</td></tr><tr><td><i style="display:inline-block;width:10px;height:10px;background:var(--dev);margin-right:6px"></i>JESD 链路 ×2 + 收发器 + ORx TPL</td><td class="n">5,287</td><td class="n">6,648</td><td class="n">0</td><td class="n">0</td></tr><tr><td><i style="display:inline-block;width:10px;height:10px;background:var(--cpu);margin-right:6px"></i>MicroBlaze + 本地存储</td><td class="n">3,275</td><td class="n">3,121</td><td class="n">43</td><td class="n">4</td></tr><tr><td><i style="display:inline-block;width:10px;height:10px;background:var(--cpu);margin-right:6px"></i>控制 SmartConnect</td><td class="n">2,197</td><td class="n">5,263</td><td class="n">0</td><td class="n">0</td></tr><tr><td><i style="display:inline-block;width:10px;height:10px;background:var(--eth);margin-right:6px"></i>10G PCS/PMA</td><td class="n">1,742</td><td class="n">2,570</td><td class="n">0</td><td class="n">0</td></tr></tbody></table></div>
+<p>三个意外的大户：<b>DDR 侧 SmartConnect</b>（MIG 前的互联，T7 给它加了第 4 个 512 bit 主口）用了 16.6 k LUT、23.8 k 触发器，和 MIG 本身差不多大；<b>ADI Tx TPL 核</b>里的 DDS（4 个转换器 × 2 样点 × 2 个音调）用了 13 k LUT、15 k 触发器；dp_core 里的 <b>DBG</b> 比 Tx、ORx 通路加起来还大。</p>
+<h3>dp_core 内部（触发器、BRAM、DSP 为实测；LUT 由单元数折算，约 ±10 %）</h3>
+<div class="scroll"><table class="stack"><thead><tr><th>模块</th><th>LUT</th><th>触发器</th><th>RAMB36</th><th>DSP</th></tr></thead><tbody><tr><td>DBG 测量（5 个功率计、抽头、环回）</td><td class="n">约 7,400</td><td class="n">12,918</td><td class="n">3</td><td class="n">36</td></tr><tr><td>10G UDP 栈</td><td class="n">约 6,100</td><td class="n">6,550</td><td class="n">41</td><td class="n">0</td></tr><tr><td>1GbE UDP 栈</td><td class="n">约 4,600</td><td class="n">5,533</td><td class="n">13</td><td class="n">0</td></tr><tr><td>突发引擎 TX</td><td class="n">约 2,800</td><td class="n">6,082</td><td class="n">17</td><td class="n">3</td></tr><tr><td>突发引擎 RX（T7）</td><td class="n">约 2,500</td><td class="n">5,649</td><td class="n">17</td><td class="n">0</td></tr><tr><td>kc705_regs 寄存器</td><td class="n">约 3,100</td><td class="n">3,443</td><td class="n">1</td><td class="n">0</td></tr><tr><td>ORx 打包器</td><td class="n">约 2,100</td><td class="n">3,765</td><td class="n">130</td><td class="n">1</td></tr><tr><td>Tx 插值（6 段 × 42 DSP）</td><td class="n">约 1,100</td><td class="n">5,313</td><td class="n">0</td><td class="n">252</td></tr><tr><td>ORx 抽取（3 段 × 42 DSP）</td><td class="n">约 440</td><td class="n">4,056</td><td class="n">0</td><td class="n">126</td></tr><tr><td>Tx 引擎</td><td class="n">约 1,050</td><td class="n">1,132</td><td class="n">68</td><td class="n">0</td></tr><tr><td>CFG 通道</td><td class="n">约 750</td><td class="n">1,329</td><td class="n">2</td><td class="n">0</td></tr></tbody></table></div>
+<h3>BRAM 去哪了（RAMB36，实测共 390 块，另有 22 块 RAMB18）</h3>
+<div class="stackbar"><div style="width:29.21%;background:var(--dev)" title="ORx 打包器（512 KB FIFO） 130">130</div><div style="width:15.28%;background:var(--red)" title="Tx 引擎（256 KB FIFO） 68">68</div><div style="width:8.31%;background:var(--eth)" title="10G UDP 37">37</div><div style="width:7.19%;background:var(--pcie)" title="XDMA 32">32</div><div style="width:9.66%;background:var(--cpu)" title="MicroBlaze 本地存储 + 核 43">43</div><div style="width:6.29%;background:var(--pcie)" title="H2C + C2H 28">28</div><div style="width:7.19%;background:var(--ui)" title="突发 TX + RX 32">32</div><div style="width:4.49%;background:var(--g1)" title="1GbE UDP、CFG、DBG、寄存器 20">20</div><div style="width:12.36%;background:transparent;color:var(--mute)">空 55</div></div>
+<div class="legend"><span><i style="background:var(--dev)"></i>ORx 打包器（512 KB FIFO）：130</span><span><i style="background:var(--red)"></i>Tx 引擎（256 KB FIFO）：68</span><span><i style="background:var(--eth)"></i>10G UDP：37</span><span><i style="background:var(--pcie)"></i>XDMA：32</span><span><i style="background:var(--cpu)"></i>MicroBlaze 本地存储 + 核：43</span><span><i style="background:var(--pcie)"></i>H2C + C2H：28</span><span><i style="background:var(--ui)"></i>突发 TX + RX：32</span><span><i style="background:var(--g1)"></i>1GbE UDP、CFG、DBG、寄存器：20</span></div>
+<p>两个流 FIFO 一共 198 块，占全部 BRAM 的一半。9,673 个 LUT 被用作分布式 RAM，其中 3,774 个在 DDR 侧 SmartConnect，1,879 个在 XDMA，1,574 个在 MIG。</p>
+<h3>slice 为什么 91 %</h3>
+<p>K325T 一个 slice 有 4 个 LUT、8 个触发器，但一个 slice 里的触发器必须共用同一组时钟、使能和复位。控制集报告里，161 k 个触发器中实际接了同步复位的有 56.7 k（35 %），接了使能的 97 k（60 %），控制集 4,516 个（最少只需要 3,353 个，其余 1,163 个是综合和物理优化为扇出复制出来的），有触发器的 slice 里还空着 15,237 个触发器位置。dp_core 一个模块就有 1,224 个控制集。这部分不加逻辑也能省回来（O2）。</p>
+</section>
+
+<section id="timing">
+<h2>时序：差的都是大 FIFO 的指针到 BRAM 使能</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>余量</th><th>时钟</th><th>起点 → 终点</th><th>原因</th></tr></thead><tbody>
+<tr><td class="n" style="color:var(--red)">−0.139</td><td>dev</td><td>u_pz/u_pay 读指针同步 → 载荷 BRAM ENARDEN</td><td>满标志扇出 129 个 BRAM，布线 2.65 ns（77 %）</td></tr>
+<tr><td class="n" style="color:var(--red)">−0.098</td><td>dev</td><td>同上，另一列 BRAM</td><td>同上</td></tr>
+<tr><td class="n" style="color:var(--red)">−0.043</td><td>pkt</td><td>u_tx/u_pq 读指针同步 → u_hq 头 FIFO 写使能</td><td>Tx 载荷 FIFO 的满判断，扇出大</td></tr>
+<tr><td class="n" style="color:var(--red)">−0.027 … −0.010</td><td>dev</td><td>u_burst_rx 状态机 → 512 bit 降宽器使能</td><td>T7 新增 RX 通道，宽寄存器 CE 扇出</td></tr>
+<tr><td class="n" style="color:var(--red)">−0.024</td><td>pkt</td><td>10G UDP u_txq 写指针 → u_merge valid</td><td>跨模块组合路径</td></tr>
+</tbody></table></div>
+<p>历次构建每轮都是不同的 0.0x ns 路径失败（读多路选择、插值、late 检查、FIFO 使能、XDMA），说明整体余量太薄，靠换实现策略只能碰运气。根治要靠降低 BRAM 和 slice 占用（O1、O2）和让大扇出消失。</p>
+</section>
+
+<section id="opt">
+<h2>优化方案：十二项，大部分不改功能</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>#</th><th>做什么</th><th>为什么 / 预计收益</th><th>状态</th></tr></thead><tbody><tr><td><b style="color:var(--ui)">O1</b></td><td>大 FIFO 迁入 DDR3（= 阶段 B，T9）</td><td>BRAM −约 180 块（90 % → 约 50 %），去掉两条失败路径的根源</td><td>已批准，阶段 A 之后</td></tr><tr><td><b style="color:var(--dev)">O2</b></td><td>数据通路寄存器去掉复位、减少控制集</td><td>slice 打包效率：实际接了同步复位的触发器 56.7 k（35 %），接了使能的 97 k；控制集 4,516 个，dp_core 占 1,224 个。只去掉纯数据寄存器上的复位和多余使能（有效位、状态机保留）。预计 slice −3 到 −8 个百分点（综合后才知道）</td><td>新任务 T10</td></tr><tr><td><b style="color:var(--dev)">O3</b></td><td>时间戳瘦身：路内用 16 bit 相对计数，64 bit 只进包头</td><td>每路 128 bit 数据旁边都拖着 64 bit 时间（pk_t、pk_tn、bus_t…），64 bit 加法比较是 dev_clk 的老失败点；2Rx 时翻倍</td><td>新任务 T11</td></tr><tr><td><b style="color:var(--pkt)">O4</b></td><td>配置总线改影子寄存器 + 一个装载脉冲</td><td>现在约 500 位配置经 cdc_bits 逐位同步到 dev（r2 时最差路径起点 cfg_q），改成准静态 + set_max_delay，省寄存器、降扇出</td><td>新任务 T12</td></tr><tr><td><b style="color:var(--ui)">O5</b></td><td>ddr_hub：一个 MIG 主口，按突发仲裁</td><td>T7 给 MIG 互联加了第二个主口，新失败路径就在 u_burst_rx 的 512 bit 降宽器使能上；2Rx 还要再加 4 个客户端，不能每个都加主口</td><td>已在方案（阶段 A/B 共用）</td></tr><tr><td><b style="color:var(--pkt)">O6</b></td><td>pkt_clk 并入 ui_clk（200 MHz）</td><td>环在 ui 域，分包器也搬到 ui，少一个 MMCM 和一层跨时钟。pkt 域现在 −0.043 ns。注意：PCIe 用到 x8 后，200 MHz × 128 bit = 3.2 GB/s 接近 x8 实用带宽，流路径可能要加宽到 256 bit</td><td>作者 已同意（T13）</td></tr><tr><td><b style="color:var(--pcie)">O7</b></td><td>XDMA 保持 x8</td><td>作者：现在的连接器只有 x4，以后改成 x8，host PC 支持 x8。所以不改核；userclk2（+0.002 ns）靠 pblock 把 XDMA 逻辑固定在 PCIe 硬核旁边</td><td>作者已定：保持 x8（T14 = pblock）</td></tr><tr><td><b style="color:var(--eth)">O8</b></td><td>10G SFP 数据通路保留，只缩 FIFO</td><td>作者：10G 要保留。只把 MAC 接收 FIFO 32 KB 和 UDP 收发 FIFO 按实际包长缩小（估计省 8 到 12 个 BRAM），功能不变</td><td>作者已定：保留（T15 改为缩 FIFO）</td></tr><tr><td><b style="color:var(--red)">O10</b></td><td>Tx TPL 的 DDS 改成多项式型或自研单音 NCO</td><td>ADI TPL 的 CORDIC DDS 占 13 k LUT、15 k 触发器（全设计 11 %）。GUI 的 FPGA DDS 功能保留：改 DDS_TYPE 为多项式（用 DSP，DSP 还有一半空），或在 dp_core 里做每通道一个 NCO、TPL 关掉 DDS。估计省 8–11 k LUT</td><td>新任务 T26</td></tr><tr><td><b style="color:var(--ui)">O11</b></td><td>DDR 侧 SmartConnect 瘦身（随 O5 ddr_hub）</td><td>现在 4 个主口：MicroBlaze、PLAY/LOAD、RX、还有一个 512 bit 口，每个 512 bit 入口流水线约 4 k LUT + 5.4 k 触发器 + 1.2 k SRL。ddr_hub 只占一个口后，SmartConnect 剩 2 个主口，或换成 AXI Interconnect 的轻量交叉开关。估计省 6–9 k LUT、9–12 k 触发器</td><td>并入阶段 B（T9）</td></tr><tr><td><b style="color:var(--dev)">O12</b></td><td>DBG 功率计分时复用</td><td>5 个功率计各自约 1.1–1.6 k LUT、1.2–1.5 k 触发器。改成一个累加引擎轮流测 N 路（GUI 刷新本来只有几 Hz），2Rx 后要测 7 路时尤其划算。估计省 4–5 k LUT、5 k 触发器、20 个 DSP</td><td>新任务 T27</td></tr><tr><td><b style="color:var(--dev)">O9</b></td><td>dp_core 拆分 + 布局约束</td><td>dp_core 1,243 行单文件；拆成 tx_path / rx_chan[N] / ddr_hub / host_if / regs。布局：dev 侧逻辑靠近顶部 JESD，DDR 侧靠近底部，大 FIFO 的 BRAM 和它的逻辑放进同一个 pblock，避开已满的 X0Y0 / X1Y0 / X0Y1</td><td>新任务 T16，2Rx 的前提</td></tr></tbody></table></div>
+<figure class="scroll wide"><svg viewBox="0 0 1200 430" role="img" aria-label="阶段 B 前后对比：ORx 的 512 KB 跨时钟 FIFO 换成 32 KB 暂存加 DDR3 环形缓冲，Tx 的 256 KB FIFO 同理">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker><marker id="ardev" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--dev)"/></marker><marker id="arpkt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--pkt)"/></marker><marker id="arui" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--ui)"/></marker><marker id="arpcie" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--pcie)"/></marker><marker id="areth" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--eth)"/></marker><marker id="arcpu" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--cpu)"/></marker><marker id="arg1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--g1)"/></marker><marker id="arred" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--red)"/></marker></defs>
+<text x="20" y="30" font-size="15" text-anchor="start" font-weight="700" fill="currentColor" opacity="0.9">现在：深度全在 BRAM，FIFO 同时负责跨时钟</text>
+<rect x="20" y="50" width="170" height="70" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="28" y="68" font-size="13" font-weight="700" fill="currentColor">ORx 字（dev）</text>
+<text x="28" y="85" font-size="11" fill="currentColor" opacity=".88">491.52 MSPS × 4 B</text>
+<text x="28" y="100" font-size="11" fill="currentColor" opacity=".88">= 1.97 GB/s</text>
+<rect x="240" y="44" width="300" height="82" rx="6" fill="var(--red)" fill-opacity="0.2" stroke="var(--red)" stroke-width="3.2"/>
+<text x="248" y="62" font-size="13" font-weight="700" fill="currentColor">异步 FIFO 512 KB</text>
+<text x="248" y="79" font-size="11" fill="currentColor" opacity=".88">128 个 RAMB36 · 写使能扇出 129</text>
+<text x="248" y="94" font-size="11" fill="currentColor" opacity=".88">时序最差路径就在这里（−0.139 ns）</text>
+<rect x="590" y="50" width="170" height="70" rx="6" fill="var(--pkt)" fill-opacity="0.14" stroke="var(--pkt)" stroke-width="1.6"/>
+<text x="598" y="68" font-size="13" font-weight="700" fill="currentColor">分包器（pkt）</text>
+<text x="598" y="85" font-size="11" fill="currentColor" opacity=".88">包头 + 载荷</text>
+<rect x="810" y="50" width="170" height="70" rx="6" fill="var(--pcie)" fill-opacity="0.14" stroke="var(--pcie)" stroke-width="1.6"/>
+<text x="818" y="68" font-size="13" font-weight="700" fill="currentColor">C2H → 主机</text>
+<text x="818" y="85" font-size="11" fill="currentColor" opacity=".88">PCIe x4 实测约 1 GB/s</text>
+<polyline points="190,85 240,85" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<polyline points="540,85 590,85" fill="none" stroke="var(--pkt)" stroke-width="1.6" marker-end="url(#arpkt)"/>
+<polyline points="760,85 810,85" fill="none" stroke="var(--pcie)" stroke-width="1.6" marker-end="url(#arpcie)"/>
+<rect x="1000" y="44" width="180" height="82" rx="6" fill="var(--red)" fill-opacity="0.12" stroke="var(--red)" stroke-width="3.2"/>
+<text x="1008" y="62" font-size="13" font-weight="700" fill="currentColor">Tx 同样</text>
+<text x="1008" y="79" font-size="11" fill="currentColor" opacity=".88">256 KB 异步 FIFO</text>
+<text x="1008" y="94" font-size="11" fill="currentColor" opacity=".88">64 RAMB36</text>
+<text x="1008" y="109" font-size="11" fill="currentColor" opacity=".88">第二差路径</text>
+<text x="20" y="196" font-size="15" text-anchor="start" font-weight="700" fill="currentColor" opacity="0.9">阶段 B 之后：BRAM 只负责跨时钟，深度放进 DDR3 环</text>
+<rect x="20" y="220" width="170" height="70" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="28" y="238" font-size="13" font-weight="700" fill="currentColor">ORx 字（dev）</text>
+<text x="28" y="255" font-size="11" fill="currentColor" opacity=".88">同上</text>
+<rect x="230" y="220" width="170" height="70" rx="6" fill="var(--ui)" fill-opacity="0.25" stroke="var(--ui)" stroke-width="1.6"/>
+<text x="238" y="238" font-size="13" font-weight="700" fill="currentColor">暂存 FIFO 32 KB</text>
+<text x="238" y="255" font-size="11" fill="currentColor" opacity=".88">8 RAMB36</text>
+<text x="238" y="270" font-size="11" fill="currentColor" opacity=".88">只做 dev → ui</text>
+<rect x="440" y="210" width="250" height="90" rx="6" fill="var(--ui)" fill-opacity="0.14" stroke="var(--ui)" stroke-width="1.6"/>
+<text x="448" y="228" font-size="13" font-weight="700" fill="currentColor">DDR3 环 ORR0 128 MiB</text>
+<text x="448" y="245" font-size="11" fill="currentColor" opacity=".88">ddr_hub 写客户端（4 KB 突发）</text>
+<text x="448" y="260" font-size="11" fill="currentColor" opacity=".88">可存约 130 ms @ 983 MB/s</text>
+<text x="448" y="275" font-size="11" fill="currentColor" opacity=".88">环满 → 现有溢出计数</text>
+<rect x="730" y="220" width="170" height="70" rx="6" fill="var(--pkt)" fill-opacity="0.14" stroke="var(--pkt)" stroke-width="1.6"/>
+<text x="738" y="238" font-size="13" font-weight="700" fill="currentColor">分包器</text>
+<text x="738" y="255" font-size="11" fill="currentColor" opacity=".88">按环里数据量出包</text>
+<rect x="940" y="220" width="170" height="70" rx="6" fill="var(--pcie)" fill-opacity="0.14" stroke="var(--pcie)" stroke-width="1.6"/>
+<text x="948" y="238" font-size="13" font-weight="700" fill="currentColor">C2H → 主机</text>
+<text x="948" y="255" font-size="11" fill="currentColor" opacity=".88">不变</text>
+<polyline points="190,255 230,255" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<polyline points="400,255 440,255" fill="none" stroke="var(--ui)" stroke-width="1.6" marker-end="url(#arui)"/>
+<polyline points="690,255 730,255" fill="none" stroke="var(--ui)" stroke-width="1.6" marker-end="url(#arui)"/>
+<polyline points="900,255 940,255" fill="none" stroke="var(--pcie)" stroke-width="1.6" marker-end="url(#arpcie)"/>
+<text x="20" y="340" font-size="13" text-anchor="start" font-weight="400" fill="currentColor" opacity="0.9">效果（估计）：ORx 128 → 8、Tx 64 → 4 个 RAMB36，共省约 180 个，BRAM 从 90 % 降到约 50 %；</text>
+<text x="20" y="362" font-size="13" text-anchor="start" font-weight="400" fill="currentColor" opacity="0.9">128 个 BRAM 的写使能扇出消失，现在两条失败路径的根源一起去掉。代价：ddr_hub 约 +3 到 5 k LUT，流的首样点延迟增加环的填充时间。</text>
+<text x="20" y="396" font-size="13" text-anchor="start" font-weight="400" fill="currentColor" opacity="0.75">实时性：DDR 往返 150–250 ns，4 个客户端排队最坏约 3 µs；32 KB 暂存在 1.97 GB/s 下可撑 16 µs，余量 5 倍。</text>
+</svg><figcaption>图 4　O1（阶段 B）前后对比：BRAM 只负责跨时钟，深度放进 DDR3 环。</figcaption></figure>
+<h3>资源预估（都是估计，以综合结果为准）</h3>
+<div class="scroll"><table class="stack"><thead><tr><th>阶段</th><th>Slice</th><th>BRAM</th><th>DSP</th><th>LUT</th><th>说明</th></tr></thead><tbody>
+<tr><td>现在（T7）</td><td class="n">91 %</td><td class="n">90 %</td><td class="n">52 %</td><td class="n">57 %</td><td>WNS −0.116（Explore）</td></tr>
+<tr><td>+ 阶段 B + ddr_hub + SmartConnect 瘦身（O1 O5 O11）</td><td class="n">约 85 %</td><td class="n">约 50 %</td><td class="n">52 %</td><td class="n">约 53 %</td><td>两条失败路径的根源去掉</td></tr>
+<tr><td>+ O10 DDS + O12 功率计</td><td class="n">约 77 %</td><td class="n">约 50 %</td><td class="n">约 52 %</td><td class="n">约 46 %</td><td>功能不变（DDS、功率计都保留）</td></tr>
+<tr><td>+ O2 O3 O4 清理 + O6 时钟合并 + O8 缩 FIFO</td><td class="n">约 70–75 %</td><td class="n">约 48 %</td><td class="n">约 52 %</td><td class="n">约 44 %</td><td>cocotb 全部回归</td></tr>
+<tr><td>+ 2Rx（T17–T24）</td><td class="n">约 75–82 %</td><td class="n">约 52 %</td><td class="n">约 62 %</td><td class="n">约 50 %</td><td>第二、三路抽取、分包流、hub 客户端、Rx JESD 链路</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="rx2">
+<h2>2Rx 方案：每路一个 rx_chan，统一进 ddr_hub</h2>
+<p><b>作者已定（2026-12-20）：2Rx 用以后换上的 ADRV9009 卡</b>（2 Rx + 2 Tx + 2 ORx，同一套 Talise API）。ADI 参考设计（hdl_2023_r2，含同为 GTX 的 ZC706 工程）默认链路：Tx L=4 M=4、Rx L=2 M=4、ORx L=2 M=2，三条链路都是 9.8304 Gb/s，器件时钟仍是 245.76 MHz，和现在一样；KC705 FMC HPC 的 4 条 lane 收发两侧正好用满。ADRV9008-2 同一时刻只开一路 ORx（UG-1295 p.7、p.262），所以本板上只能用数字源（斜坡、Tx 环回）验证 2 路结构。RTL 仍按通用 N 路做，Rx JESD 链路（T24）是 2Rx 的正式任务，换卡后上板。</p>
+<figure class="scroll wide"><svg viewBox="0 0 1300 700" role="img" aria-label="2Rx 目标架构：每路接收是一个 rx_chan 实例，含源选择、抽取、功率计、采集写口和环写口，统一经 ddr_hub 进 DDR3，经多流分包器到主机">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker><marker id="ardev" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--dev)"/></marker><marker id="arpkt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--pkt)"/></marker><marker id="arui" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--ui)"/></marker><marker id="arpcie" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--pcie)"/></marker><marker id="areth" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--eth)"/></marker><marker id="arcpu" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--cpu)"/></marker><marker id="arg1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--g1)"/></marker><marker id="arred" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--red)"/></marker></defs>
+<rect x="10" y="40" width="760" height="580" fill="var(--dev)" fill-opacity=".06" stroke="var(--dev)" stroke-opacity=".5" stroke-dasharray="2 4"/>
+<text x="18" y="56" font-size="12" font-weight="700" fill="var(--dev)">dev_clk 245.76 MHz</text>
+<rect x="770" y="40" width="260" height="580" fill="var(--ui)" fill-opacity=".06" stroke="var(--ui)" stroke-opacity=".5" stroke-dasharray="2 4"/>
+<text x="778" y="56" font-size="12" font-weight="700" fill="var(--ui)">ui_clk 200 MHz（建议 pkt 并入）</text>
+<rect x="1030" y="40" width="260" height="580" fill="var(--pcie)" fill-opacity=".06" stroke="var(--pcie)" stroke-opacity=".5" stroke-dasharray="2 4"/>
+<text x="1038" y="56" font-size="12" font-weight="700" fill="var(--pcie)">PCIe / 网口</text>
+<rect x="24" y="70" width="150" height="120" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6" stroke-dasharray="5 4"/>
+<text x="32" y="88" font-size="13" font-weight="700" fill="currentColor">JESD Rx 链路</text>
+<text x="32" y="105" font-size="11" fill="currentColor" opacity=".88">ADRV9009（T24）</text>
+<text x="32" y="120" font-size="11" fill="currentColor" opacity=".88">framer A L=2 M=4</text>
+<text x="32" y="135" font-size="11" fill="currentColor" opacity=".88">Rx1 + Rx2</text>
+<text x="32" y="150" font-size="11" fill="currentColor" opacity=".88">245.76 MSPS，1 样点/时钟</text>
+<rect x="24" y="210" width="150" height="100" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="32" y="228" font-size="13" font-weight="700" fill="currentColor">JESD ORx 链路</text>
+<text x="32" y="245" font-size="11" fill="currentColor" opacity=".88">framer B L=2 M=2</text>
+<text x="32" y="260" font-size="11" fill="currentColor" opacity=".88">ORx1 / ORx2</text>
+<text x="32" y="275" font-size="11" fill="currentColor" opacity=".88">现有</text>
+<rect x="24" y="330" width="150" height="80" rx="6" fill="var(--dev)" fill-opacity="0.14" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="32" y="348" font-size="13" font-weight="700" fill="currentColor">数字源</text>
+<text x="32" y="365" font-size="11" fill="currentColor" opacity=".88">斜坡 · Tx 环回</text>
+<text x="32" y="380" font-size="11" fill="currentColor" opacity=".88">本板测试 2 路用</text>
+<rect x="210" y="70" width="540" height="160" rx="6" fill="var(--dev)" fill-opacity="0.05" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="218" y="88" font-size="13" font-weight="700" fill="currentColor">rx_chan[0]  Rx1</text>
+<rect x="222" y="110" width="92" height="84" rx="6" fill="var(--dev)" fill-opacity="0.18" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="230" y="128" font-size="12" font-weight="700" fill="currentColor">源选择</text>
+<text x="230" y="145" font-size="11" fill="currentColor" opacity=".88">JESD / 数字</text>
+<text x="230" y="160" font-size="11" fill="currentColor" opacity=".88">/ 环回</text>
+<polyline points="314,152 330,152" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<rect x="330" y="110" width="92" height="84" rx="6" fill="var(--dev)" fill-opacity="0.18" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="338" y="128" font-size="12" font-weight="700" fill="currentColor">抽取</text>
+<text x="338" y="145" font-size="11" fill="currentColor" opacity=".88">/1 /2 /4 /8</text>
+<text x="338" y="160" font-size="11" fill="currentColor" opacity=".88">每路独立</text>
+<polyline points="422,152 438,152" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<rect x="438" y="110" width="92" height="84" rx="6" fill="var(--dev)" fill-opacity="0.18" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="446" y="128" font-size="12" font-weight="700" fill="currentColor">功率计</text>
+<text x="446" y="145" font-size="11" fill="currentColor" opacity=".88">平均 / 峰值</text>
+<text x="446" y="160" font-size="11" fill="currentColor" opacity=".88">削波计数</text>
+<polyline points="530,152 546,152" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<rect x="546" y="110" width="92" height="84" rx="6" fill="var(--dev)" fill-opacity="0.18" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="554" y="128" font-size="12" font-weight="700" fill="currentColor">采集写口</text>
+<text x="554" y="145" font-size="11" fill="currentColor" opacity=".88">→ CAP[n]</text>
+<text x="554" y="160" font-size="11" fill="currentColor" opacity=".88">触发对齐</text>
+<polyline points="638,152 654,152" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<rect x="654" y="110" width="92" height="84" rx="6" fill="var(--dev)" fill-opacity="0.18" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="662" y="128" font-size="12" font-weight="700" fill="currentColor">环写口</text>
+<text x="662" y="145" font-size="11" fill="currentColor" opacity=".88">→ ORR[n]</text>
+<text x="662" y="160" font-size="11" fill="currentColor" opacity=".88">流模式</text>
+<text x="222" y="218" font-size="11" text-anchor="start" font-weight="400" fill="currentColor" opacity="0.7">每路：数据 + 时间戳只在包头/突发头带 64 bit，路内用 16 bit 相对计数</text>
+<rect x="210" y="250" width="540" height="160" rx="6" fill="var(--dev)" fill-opacity="0.05" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="218" y="268" font-size="13" font-weight="700" fill="currentColor">rx_chan[1]  Rx2</text>
+<rect x="222" y="290" width="92" height="84" rx="6" fill="var(--dev)" fill-opacity="0.18" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="230" y="308" font-size="12" font-weight="700" fill="currentColor">源选择</text>
+<text x="230" y="325" font-size="11" fill="currentColor" opacity=".88">JESD / 数字</text>
+<text x="230" y="340" font-size="11" fill="currentColor" opacity=".88">/ 环回</text>
+<polyline points="314,332 330,332" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<rect x="330" y="290" width="92" height="84" rx="6" fill="var(--dev)" fill-opacity="0.18" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="338" y="308" font-size="12" font-weight="700" fill="currentColor">抽取</text>
+<text x="338" y="325" font-size="11" fill="currentColor" opacity=".88">/1 /2 /4 /8</text>
+<text x="338" y="340" font-size="11" fill="currentColor" opacity=".88">每路独立</text>
+<polyline points="422,332 438,332" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<rect x="438" y="290" width="92" height="84" rx="6" fill="var(--dev)" fill-opacity="0.18" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="446" y="308" font-size="12" font-weight="700" fill="currentColor">功率计</text>
+<text x="446" y="325" font-size="11" fill="currentColor" opacity=".88">平均 / 峰值</text>
+<text x="446" y="340" font-size="11" fill="currentColor" opacity=".88">削波计数</text>
+<polyline points="530,332 546,332" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<rect x="546" y="290" width="92" height="84" rx="6" fill="var(--dev)" fill-opacity="0.18" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="554" y="308" font-size="12" font-weight="700" fill="currentColor">采集写口</text>
+<text x="554" y="325" font-size="11" fill="currentColor" opacity=".88">→ CAP[n]</text>
+<text x="554" y="340" font-size="11" fill="currentColor" opacity=".88">触发对齐</text>
+<polyline points="638,332 654,332" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<rect x="654" y="290" width="92" height="84" rx="6" fill="var(--dev)" fill-opacity="0.18" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="662" y="308" font-size="12" font-weight="700" fill="currentColor">环写口</text>
+<text x="662" y="325" font-size="11" fill="currentColor" opacity=".88">→ ORR[n]</text>
+<text x="662" y="340" font-size="11" fill="currentColor" opacity=".88">流模式</text>
+<rect x="210" y="430" width="540" height="150" rx="6" fill="var(--dev)" fill-opacity="0.03" stroke="var(--dev)" stroke-width="1.6" stroke-dasharray="5 4"/>
+<text x="218" y="448" font-size="13" font-weight="700" fill="currentColor">rx_chan[2]  ORx（可选）</text>
+<rect x="222" y="470" width="92" height="84" rx="6" fill="var(--dev)" fill-opacity="0.18" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="230" y="488" font-size="12" font-weight="700" fill="currentColor">源选择</text>
+<text x="230" y="505" font-size="11" fill="currentColor" opacity=".88">JESD / 数字</text>
+<text x="230" y="520" font-size="11" fill="currentColor" opacity=".88">/ 环回</text>
+<polyline points="314,512 330,512" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<rect x="330" y="470" width="92" height="84" rx="6" fill="var(--dev)" fill-opacity="0.18" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="338" y="488" font-size="12" font-weight="700" fill="currentColor">抽取</text>
+<text x="338" y="505" font-size="11" fill="currentColor" opacity=".88">/1 /2 /4 /8</text>
+<text x="338" y="520" font-size="11" fill="currentColor" opacity=".88">每路独立</text>
+<polyline points="422,512 438,512" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<rect x="438" y="470" width="92" height="84" rx="6" fill="var(--dev)" fill-opacity="0.18" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="446" y="488" font-size="12" font-weight="700" fill="currentColor">功率计</text>
+<text x="446" y="505" font-size="11" fill="currentColor" opacity=".88">平均 / 峰值</text>
+<text x="446" y="520" font-size="11" fill="currentColor" opacity=".88">削波计数</text>
+<polyline points="530,512 546,512" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<rect x="546" y="470" width="92" height="84" rx="6" fill="var(--dev)" fill-opacity="0.18" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="554" y="488" font-size="12" font-weight="700" fill="currentColor">采集写口</text>
+<text x="554" y="505" font-size="11" fill="currentColor" opacity=".88">→ CAP[n]</text>
+<text x="554" y="520" font-size="11" fill="currentColor" opacity=".88">触发对齐</text>
+<polyline points="638,512 654,512" fill="none" stroke="var(--dev)" stroke-width="1.6" marker-end="url(#ardev)"/>
+<rect x="654" y="470" width="92" height="84" rx="6" fill="var(--dev)" fill-opacity="0.18" stroke="var(--dev)" stroke-width="1.6"/>
+<text x="662" y="488" font-size="12" font-weight="700" fill="currentColor">环写口</text>
+<text x="662" y="505" font-size="11" fill="currentColor" opacity=".88">→ ORR[n]</text>
+<text x="662" y="520" font-size="11" fill="currentColor" opacity=".88">流模式</text>
+<polyline points="174,130 222,150" fill="none" stroke="var(--dev)" stroke-width="2" marker-end="url(#ardev)"/>
+<polyline points="174,150 222,330" fill="none" stroke="var(--dev)" stroke-width="2" marker-end="url(#ardev)"/>
+<polyline points="174,260 222,510" fill="none" stroke="var(--dev)" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#ardev)"/>
+<polyline points="174,370 222,165" fill="none" stroke="var(--dev)" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#ardev)"/>
+<polyline points="174,380 222,345" fill="none" stroke="var(--dev)" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#ardev)"/>
+<rect x="790" y="70" width="220" height="330" rx="6" fill="var(--ui)" fill-opacity="0.14" stroke="var(--ui)" stroke-width="1.6"/>
+<text x="798" y="88" font-size="13" font-weight="700" fill="currentColor">ddr_hub</text>
+<text x="798" y="105" font-size="11" fill="currentColor" opacity=".88">一个 512 bit AXI 主口</text>
+<text x="798" y="120" font-size="11" fill="currentColor" opacity=".88">按 4 KB 突发仲裁</text>
+<text x="798" y="135" font-size="11" fill="currentColor" opacity=".88"></text>
+<text x="798" y="150" font-size="11" fill="currentColor" opacity=".88">写客户端：</text>
+<text x="798" y="165" font-size="11" fill="currentColor" opacity=".88">CAP0 CAP1 · ORR0 ORR1</text>
+<text x="798" y="180" font-size="11" fill="currentColor" opacity=".88">TXR0 TXR1 · LOAD</text>
+<text x="798" y="195" font-size="11" fill="currentColor" opacity=".88">读客户端：</text>
+<text x="798" y="210" font-size="11" fill="currentColor" opacity=".88">PLAY · 回读 · TXR · ORR</text>
+<text x="798" y="225" font-size="11" fill="currentColor" opacity=".88"></text>
+<text x="798" y="240" font-size="11" fill="currentColor" opacity=".88">优先级：PLAY &gt; 采集</text>
+<text x="798" y="255" font-size="11" fill="currentColor" opacity=".88">&gt; 环写 &gt; 环读 &gt; 其它</text>
+<text x="798" y="270" font-size="11" fill="currentColor" opacity=".88">+ 防饿死计数</text>
+<rect x="790" y="420" width="220" height="90" rx="6" fill="var(--ui)" fill-opacity="0.14" stroke="var(--ui)" stroke-width="1.6"/>
+<text x="798" y="438" font-size="13" font-weight="700" fill="currentColor">MIG DDR3</text>
+<text x="798" y="455" font-size="11" fill="currentColor" opacity=".88">1 GB · 规划 8.5 GB/s</text>
+<text x="798" y="470" font-size="11" fill="currentColor" opacity=".88">读写共用</text>
+<polyline points="900,400 900,420" fill="none" stroke="var(--ui)" stroke-width="2.4" marker-end="url(#arui)" marker-start="url(#arui)"/>
+<rect x="790" y="530" width="220" height="76" rx="6" fill="var(--ui)" fill-opacity="0.14" stroke="var(--ui)" stroke-width="1.6"/>
+<text x="798" y="548" font-size="13" font-weight="700" fill="currentColor">多流分包器</text>
+<text x="798" y="565" font-size="11" fill="currentColor" opacity=".88">每路一个 stream id</text>
+<text x="798" y="580" font-size="11" fill="currentColor" opacity=".88">每路独立 seq / 溢出计数</text>
+<polyline points="750,160 790,160" fill="none" stroke="var(--ui)" stroke-width="2" marker-end="url(#arui)"/>
+<polyline points="750,340 790,300" fill="none" stroke="var(--ui)" stroke-width="2" marker-end="url(#arui)"/>
+<polyline points="750,510 790,380" fill="none" stroke="var(--ui)" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arui)"/>
+<polyline points="900,510 900,530" fill="none" stroke="var(--ui)" stroke-width="1.6" marker-end="url(#arui)"/>
+<rect x="1050" y="70" width="220" height="120" rx="6" fill="var(--pcie)" fill-opacity="0.14" stroke="var(--pcie)" stroke-width="1.6"/>
+<text x="1058" y="88" font-size="13" font-weight="700" fill="currentColor">XDMA C2H</text>
+<text x="1058" y="105" font-size="11" fill="currentColor" opacity=".88">Gen2 x4 实用约 1.5 GB/s</text>
+<text x="1058" y="120" font-size="11" fill="currentColor" opacity=".88">（T5 实测连续约 1 GB/s）</text>
+<text x="1058" y="135" font-size="11" fill="currentColor" opacity=".88">2 路全速 1.97 GB/s 放不下</text>
+<rect x="1050" y="210" width="220" height="80" rx="6" fill="var(--eth)" fill-opacity="0.14" stroke="var(--eth)" stroke-width="1.6"/>
+<text x="1058" y="228" font-size="13" font-weight="700" fill="currentColor">10GbE UDP</text>
+<text x="1058" y="245" font-size="11" fill="currentColor" opacity=".88">约 1.1 GB/s</text>
+<polyline points="1010,568 1030,568 1030,130 1050,130" fill="none" stroke="var(--pcie)" stroke-width="2" marker-end="url(#arpcie)"/>
+<polyline points="1030,250 1050,250" fill="none" stroke="var(--eth)" stroke-width="1.6" marker-end="url(#areth)"/>
+<rect x="1050" y="320" width="220" height="286" rx="6" fill="var(--pkt)" fill-opacity="0.14" stroke="var(--pkt)" stroke-width="1.6"/>
+<text x="1058" y="338" font-size="13" font-weight="700" fill="currentColor">主机侧（随 RTL 一起改）</text>
+<text x="1058" y="355" font-size="11" fill="currentColor" opacity=".88">regmap：RX[n] 块 + NUM_RX</text>
+<text x="1058" y="370" font-size="11" fill="currentColor" opacity=".88">kc705ctl / libkc705</text>
+<text x="1058" y="385" font-size="11" fill="currentColor" opacity=".88">SoapySDR：2 个 RX 通道</text>
+<text x="1058" y="400" font-size="11" fill="currentColor" opacity=".88">GUI：Rx 页、2 路瀑布</text>
+<text x="1058" y="415" font-size="11" fill="currentColor" opacity=".88">BIST：每路功率计</text>
+<text x="1058" y="430" font-size="11" fill="currentColor" opacity=".88"></text>
+<text x="1058" y="445" font-size="11" fill="currentColor" opacity=".88">协议：包头加 stream id</text>
+<text x="1058" y="460" font-size="11" fill="currentColor" opacity=".88">（contract 小版本 +1）</text>
+<text x="24" y="660" font-size="12" text-anchor="start" font-weight="400" fill="currentColor" opacity="0.8">目标硬件（作者 2026-12-20）：ADRV9009 卡。虚线 = 新卡才有或可选；本板 ADRV9008-2 没有 Rx 链路，只能用数字源验证 2 路结构。</text>
+<text x="24" y="684" font-size="12" text-anchor="start" font-weight="400" fill="currentColor" opacity="0.8">GTX：FMC HPC 的 4 条 lane 在 quad 118，Rx 侧现在只用了 2 条（ORx），Rx 链路的 2 条正好放得下，不需要新的 GTX。</text>
+</svg><figcaption>图 5　2Rx 目标架构。现在的 ORx 通路整体变成 rx_chan[0]，加一个实例就是第二路；每路到 ddr_hub 有一个 32 KB 暂存 FIFO（dev → ui）。在 ADRV9008-2 上，rx_chan[0] / [1] 由 ORx 链路（ORx1/ORx2 交替）和数字源喂数。</figcaption></figure>
+<h3>2Rx 任务（写进 rtl-tasks.md，T17 起）</h3>
+<div class="scroll"><table class="stack"><thead><tr><th>#</th><th>任务</th><th>内容</th><th>依赖</th></tr></thead><tbody><tr><td><b>T17</b></td><td>通用 rx_chan 模块（N 路）</td><td>源选择、抽取、功率计、采集写口、环写口打成一个模块；dp_core 例化 NUM_RX 个。现在的 ORx 通路变成 rx_chan[0]</td><td>O9 之后</td></tr><tr><td><b>T18</b></td><td>每路独立抽取</td><td>orx_decim 现在只做 slot 0；改为每路一个，RX[n].DECIM 寄存器；DSP 估计 +40 到 +80</td><td>T17</td></tr><tr><td><b>T19</b></td><td>多流分包器</td><td>包头加 stream id，每路独立 seq、溢出、丢样计数；保留现有双通道交织格式做兼容（contract 小版本 +1）</td><td>T17</td></tr><tr><td><b>T20</b></td><td>CAP1 采集 + ORR1 环</td><td>ddr_hub 加两个写客户端；地址按已确认的映射（CAP1 0x1800_0000，ORR1 0x3400_0000）</td><td>阶段 B</td></tr><tr><td><b>T21</b></td><td>DBG 扩到每路</td><td>每路一个功率计和抽头；环回 B/C 可选任一路</td><td>T17</td></tr><tr><td><b>T22</b></td><td>寄存器和能力位</td><td>RX[n] 块、SYS.CAPS.NUM_RX、FEATURES 新位；regmap.yaml、生成头文件、kc705ctl 同步</td><td>T17</td></tr><tr><td><b>T23</b></td><td>TDD 每路使能</td><td>tdd_ctrl 输出每路 Rx 使能脚（ORx1/ORx2 现在二选一）</td><td>T22</td></tr><tr><td><b>T24</b></td><td>ADRV9009 JESD 链路</td><td>Rx：framer A L=2 M=4（Rx1+Rx2，245.76 MSPS，9.8304 Gb/s）接 rx_chan[0]/[1]；ORx：framer B L=2 M=2 接 rx_chan[2]；Tx 不变 L=4 M=4。4 条 Rx lane 正好用满 FMC HPC DP0-3。Rx 每时钟每路 1 样点（ORx/Tx 是 2），rx_chan 要支持 SPC=1；固件换 ADRV9009 profile 和初始化；引脚按 ADRV9009-W/PCBZ 原理图核对</td><td>T17；新卡到手上板</td></tr><tr><td><b>T25</b></td><td>主机侧</td><td>SoapySDR 2 个 RX 通道、GUI Rx 页和双瀑布、BIST 每路功率计</td><td>T19, T22</td></tr></tbody></table></div>
+<h3>带宽</h3>
+<div class="scroll"><table class="stack"><thead><tr><th>场景</th><th>数据量</th><th>占 DDR 8.5 GB/s</th><th>结论</th></tr></thead><tbody><tr><td>2Rx 全速采集进 DDR（491.52 MSPS，sc16）</td><td class="n">3.93 GB/s</td><td class="n">46 %</td><td>可以；同时 DDR 回放 2 通道则 93 %，太紧</td></tr><tr><td>2Rx 245.76 MSPS 采集进 DDR</td><td class="n">1.97 GB/s</td><td class="n">23 %</td><td>没问题</td></tr><tr><td>2Rx 流到主机，各 245.76 MSPS</td><td class="n">1.97 GB/s</td><td class="n">—</td><td>现在 x4（实用约 1.5 GB/s）放不下；PCIe 跑到 x8（实用约 3 GB/s）后可以。x4 期间需各 /2 或 sc12</td></tr><tr><td>2Rx 流到主机，各 /2 = 122.88 MSPS</td><td class="n">0.98 GB/s</td><td class="n">—</td><td>可以，T5 连续性要先解决</td></tr><tr><td>2Rx 流 + Tx 2 通道 DDR 回放</td><td class="n">2.95 GB/s</td><td class="n">35 %</td><td>DDR 可以，主机侧受 PCIe 限制</td></tr></tbody></table></div>
+</section>
+
+<section id="plan">
+<h2>路线图：五次综合，每次都要时序全正</h2>
+<ol class="steps">
+<li><b>补数据（已完成，2026-12-20）</b>：分层资源、控制集、时钟区域和全部单元位置已导出，本页的表和布局图都换成了实测数据。</li>
+<li><b>阶段 A 收尾（T7 + T8）</b>：现在那条线程在跑 Explore；若仍为负，先把 u_burst_rx 降宽器的使能打拍（同 O5 的思路），不加别的功能。</li>
+<li><b>阶段 B + 清理（T9 + O5 O11 + T10–T12 + T26 T27）</b>：一次综合。目标 BRAM ≤ 55 %、slice ≤ 80 %、WNS ≥ +0.1 ns。</li>
+<li><b>结构调整（O6–O9，看 作者 的决定）</b>：时钟合并、XDMA x4、SFP 开关、dp_core 拆分 + pblock。一次综合，功能不变，全部 cocotb 和板上 BIST L0–L7 回归。</li>
+<li><b>2Rx（T17–T24）</b>：rx_chan 通用化、每路抽取、多流分包、CAP1/ORR1、DBG、寄存器、Rx JESD 链路。本板用数字源验证，新卡到手后上板。主机侧（T25）在综合期间做。</li>
+</ol>
+<h3>决定</h3>
+<div class="dec"><b>2Rx 硬件</b>：已定，以后换带 2 路 Rx 的卡。还需要知道具体型号和 FMC 板卡，以便确认 lane 分配和速率。</div>
+<div class="dec"><b>作者已定（2026-12-20）</b>：2Rx 用 ADRV9009；O6 pkt_clk 并入 ui_clk 同意；XDMA 保持 x8（后期用 x8，host PC 支持 x8），现在的转接连接器只有 x4，以后换 x8；10G SFP 保留。剩下：整个方案的评审和开工的 go。</div>
+<p class="note">规则照旧：每次综合前写变更与预期记录，新 RTL 需求进 docs/handover/rtl-tasks.md，烧写前做 GitHub release，没有 作者 的 go 不综合、不烧写。</p>
+</section>
+</main>
+</body>
+</html>

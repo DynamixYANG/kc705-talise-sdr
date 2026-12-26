@@ -1,0 +1,50 @@
+id: kc705_nr_tm_receiver
+label: 5G NR 256-QAM Receiver + Status Panel
+category: '[KC705 ADRV9008]'
+flags: [python]
+
+parameters:
+- id: samp_rate
+  label: Sample Rate
+  dtype: real
+  default: samp_rate
+- id: keep
+  label: Demodulate 1 piece in
+  dtype: int
+  default: '64'
+- id: counters
+  label: FPGA counters from
+  dtype: raw
+  default: 'lambda: None'
+  hide: part
+- id: gui_hint
+  label: GUI Hint
+  dtype: gui_hint
+  hide: part
+
+inputs:
+- domain: stream
+  dtype: complex
+
+outputs:
+- domain: stream
+  dtype: complex
+  label: points
+
+templates:
+  imports: from gr_kc705 import nr_tm_receiver
+  make: |-
+    <%
+        win = 'self._%s_win'%id
+    %>\
+    nr_tm_receiver(${samp_rate}, ${keep}, ${counters})
+    ${win} = self.${id}.widget()
+    ${gui_hint() % win}
+
+documentation: |-
+  Receives the signal of the 5G NR TM3.1a Source: timing and channel from the DM-RS, equaliser, 256-QAM decisions, compared
+  with the known payload. Works on 2.1 ms pieces in a separate process; the input stream itself is not slowed down.
+  Output: equalised constellation points of the latest piece. The status panel shows bit rate, loss, BER, EVM and counters.
+  FPGA counters from: for example lambda: self.kc705_source_0
+
+file_format: 1

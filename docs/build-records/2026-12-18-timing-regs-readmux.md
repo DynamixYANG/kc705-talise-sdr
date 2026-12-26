@@ -1,0 +1,58 @@
+# 2026-12-18 Timing: register read mux, one register per block (after 5be7b3f)
+
+Requested by 作者 (2026-12-18 "你开始修时序吧"). Branch （开发分支，未随本 repo 发布）. Synthesis of this change needs the record first (this file); results are appended below.
+
+## Analysis (5be7b3f routed checkpoint, read-only reports)
+Method: AMD Ross timing-methodology approach by hand (the skill needs Vivado 2026.1; no FPGA skill is available in this account): `fpga/scripts/timing_margin.tcl` (from branch （开发分支，未随本 repo 发布）) on `system_top_postroute_physopt.dcp`: setup paths with slack < 0.1 ns, design analysis, CDC summary. Reports in `~/ross-timing/5be7b3f/`.
+* 65 setup paths under 0.1 ns. The worst three (-0.002, +0.007, +0.009 ns) and 10 of the top 25 end at `u_regs/rd_mux_q_reg[*]` (pkt_clk, 250 MHz): sources are the config registers (`netmask`, `host_ip`, `mac_addr`, `ar_addr` replicas, `cfg` counters), 6 LUT levels at 13 % logic / 87 % route; the DBG window (meters, GPMON) goes to 10 levels.
+* Cause: one 16-block x ~300-register `case` feeding a single 32-bit register; every output bit is a wide mux whose inputs are spread across the chip.
+* Other thin paths (not failing, left alone): u_burst `u_wq` FIFO write pointer -> BRAM WE (+0.029, 17 paths, mmcm_clk_0_s), u_tx `u_pq` write pointer -> `u_eng_reg` CE (+0.044), XDMA userclk1 BRAM inputs (+0.015, handled by the PCIe re-route hook), 10G PCS RX decoder (+0.059).
+
+## Change
+`fpga/rtl/regs/kc705_regs.v`: the read mux is decoded per block from `roff` and registered per block (`rd_q_0` .. `rd_q_D`, plus a second DBG word for the meter / GPMON windows with a registered select), and the block select `rblk` picks among the registered words in the next cycle (`rd_mux_q` is now that 16:1 select, combinational into `s_axil_rdata`). Same read latency (the FSM is unchanged: sample in stage 1, use in stage 2); the `_HI` latches and PM freeze still trigger in stage 1. Cost: about 450 flip-flops (0.1 % of the device). No register map change.
+
+## Expected
+* `test_kc705_regs` (all reset and read/write values) and the dp_core cases that read through this mux pass (done: regs, ident, power meters, GPMON, MON, front panel, burst align, SRC_SEL); full dp_core regression reruns during the build.
+* Timing: the `rd_mux_q` endpoints go from 6-10 LUT levels to 2-3. Placement changes with any RTL edit, so WNS is not guaranteed; expected: WNS positive (the next worst classes are +0.03 .. +0.06 ns), TNS 0, Slice about +0.1 %. Build: same flow, directives and PCIe re-route hook as the 5be7b3f build on the host PC (`~/work/bd3`, Vivado 2023.2, about 2 h 20 min).
+* On the board after the next flash: all register reads as before (`board_test.py identity,pcie,firmware,cfg_readback`, `t1_check.py`, `t1_mixed.py`).
+
+## Result of the first build (b553681, host PC, 14:36 to 16:53)
+WNS -0.077 ns, TNS -0.334, 9 failing endpoints, WHS +0.016, userclk1 +0.030. NOT flashed. The read mux paths are gone (they are no longer among the worst). The failing paths are new ones from the T1 source select in `mmcm_clk_0_s` (dev clock, 245.76 MHz): `cfg_q[852]` (d_tx_interp) -> `up_ready` mux -> `u_split/load` (fanout 270) -> `tx_m_tready` -> `u_tx/u_ofifo` (the FIFO output depends on its read enable, fanout 142) -> `u_split` -> `u_interp/w` -> `sd0/sd1` (9 LUT levels, 85 % route). Same class as before (placement noise moved the worst path), but caused by my own combinational chain.
+
+## Second change (before the second synthesis)
+`fpga/rtl/dp/iq_split.v`: a staging register (n0/n1/nv) between the sources and the output stage. `play_take` / `host_take` now depend only on registers (staging empty), not on the downstream `take` (up_ready), so `tx_m_tready` / `b_play_tready` in split mode no longer contain `up_ready` or `load`. The output stage loads from the staging register on `load`; if it is empty it goes idle (zero words). Behaviour: same pair order and contents; one pair of extra prefetch latency in split mode only (no effect on non-split mode). Registers: +260 flip-flops.
+Expected: the `up_ready -> load -> tx_m_tready -> u_ofifo` path loses two levels and the 270 fanout; WNS expected >= 0 (the register read mux fix stays). Tests: `test_iq_split` (3 cases), `test_dp_core::test_tx_src_sel`, full `test_dp_core` rerun; on the board after flashing `t1_check.py` and `t1_mixed.py` repeat.
+
+## Result of the second build (1e042b45, host PC, 17:19 to 19:13)
+Final WNS -0.082 ns, TNS -0.184, 4 failing endpoints, WHS +0.022. NOT flashed. mmcm_clk_0_s (dev clock): -0.044 (2 endpoints): the same `cfg_q[851]` (TX.INTERP) -> `up_ready` mux -> tx_m_tready -> `u_ofifo` (output depends on the read enable) -> `u_interp/w` -> `sd0/sd1` chain (9 LUT levels; the iq_split `load` is gone from it, but the non-split branch of tx_m_tready still carries up_ready). userclk2: -0.082 and -0.017 (2 endpoints), inside the AMD XDMA IP (`dma_pcie_rc/tlp_stg4_vld` -> `tag_did_conti_val` distributed RAM, 7 LUT levels); userclk1 passed (+0.056 after the PCIe re-route hook). Reports in `~/kc705_builds/1e042b45-m910x-notflashed/`.
+
+## Third change (before the third synthesis)
+1. `kc705_dp_core.v`: `interp_on` register (local copy of `d_tx_interp != 0`) drives the `up_ready` mux instead of the configuration register that sits far away (net delay of that first hop was 0.7 ns). Static mode bit; a one-cycle delay after a configuration change is harmless.
+2. `fpga/scripts/post_route_pcie.tcl`: the delay-driven re-route loop now runs for userclk1 and then userclk2 (the XDMA IP-internal paths; same MARGIN and pass limits, never fails the run itself).
+Expected: the u_interp paths gain about 0.3 ns (WNS positive), userclk2 paths re-routed above the 0.05 ns margin if they are route-dominated. Placement noise can still move the worst path: if the result is still negative the next step is a registered output stage in u_ofifo (removes the up_ready -> tdata path completely).
+
+## Result of the third build (587d9759, host PC, 19:28 to 21:57)
+Final WNS -0.036 ns, TNS -0.049, 2 failing endpoints, WHS +0.035. NOT flashed. The u_interp / iq_split chains are fixed (dev clock worst: -0.012 only). userclk1 +0.077 after the hook. Failing: (1) userclk2 `pcie_block_i/USERCLK2` -> `axi_basic_top/tx_inst/thrtl_ctl_enabled.tx_thrl_ctl_inst/tready_thrtl` (-0.036, AMD PCIe core, 3 LUT levels, 70 % route; the userclk2 re-route loop ran 6 passes and left it at -0.036); (2) dev clock `u_tx/u_hq/mem_reg_1` (header FIFO BRAM) -> `u_tx/late_r` (-0.012): 64-bit `hh_ts - t_next` and compare in one cycle (17 levels, 15 CARRY4). Reports in `~/kc705_builds/587d9759-m910x-notflashed/`.
+
+## Fourth change (before the fourth synthesis)
+`fpga/rtl/dp/tx_engine.v`: the late check is now two register stages (`late_diff <= hh_ts - t_next`, then `late_r <= late_diff < LATE_MARGIN`); `hh_ok` requires the header to be stable for two clocks (`hh_ok1`). Effect: the LATE threshold sees t_next two clocks older (a few samples; LATE_MARGIN is 64) and a header at the FIFO head waits one more clock before it can be popped (the chained next header of an open burst does not use hh_ok). Tests: `test_tx_engine` pass; `test_dp_core` full regression rerun. The userclk2 core path is left to the re-route hook / placement; if it stays negative it is a vendor-core path of 36 ps in the slow corner and the decision on flashing goes to the author.
+
+## Result of the fourth build (6f2d70a3, host PC, 22:07 to 00:32)
+Final WNS -0.108 ns, TNS -0.807, 17 failing endpoints, WHS +0.015. NOT flashed. The late check (-0.012 before) is no longer listed. Failing now: (1) dev/pkt clock `u_tx/u_pq` (payload FIFO, Forencich axis_async_fifo) `wr_ptr_gray_reg` -> BRAM `ENARDEN` of 70 BRAMs (-0.108, -0.048, -0.019; 4 levels, route 2.4-2.6 ns, fanout), `u_hq` pointer -> `u_eng_reg` CE (-0.007); (2) userclk2 inside the AMD XDMA: `RDWR_INST/rrq_wadr_nn1` BRAM -> `wrq_mpl_dst_302` (-0.093, 9 endpoints), `fifo_node_payld` -> `m_axi_litex_wstrb_ff` CE (-0.055, 4 endpoints); (3) userclk1 -0.003. Reports in `~/kc705_builds/6f2d70a3-m910x-notflashed/`.
+Reading: every round a different set of 0.0x ns paths fails (round 1 the read mux, round 2 iq_split / interp, round 3 late check and a PCIe-core tready, round 4 FIFO enables and XDMA userclk2). The design sits on a thin margin everywhere (Slice about 53 % LUT but the high-fanout BRAM-enable nets and the XDMA are placement dependent), so the remaining run-to-run noise is about +-0.1 ns. In 5be7b3f the same XDMA endpoint had +0.94 ns: placement, not logic.
+
+## Fifth step: implementation variants from the same synthesis (no RTL change)
+`fpga/scripts/impl_variant.tcl` runs the same implementation steps as the project run (opt Explore, place, phys_opt AggressiveExplore, route AggressiveExplore -tns_cleanup, phys_opt, the PCIe re-route hook, bitstream) from the post-synthesis checkpoint of 6f2d70a3 with another place directive. Two variants in parallel on the host PC (4 threads each): A = `Explore`, B = `ExtraTimingOpt` (the project run uses `ExtraNetDelay_high`). The one with the best final WNS (>= 0 required to flash) is taken; same RTL and the same commit as the fourth build, so the build record above applies. Results below.
+
+### Variant results (2026-12-19)
+* A (place directive `Explore`): after routing WNS -0.001, after phys_opt and the re-route hook (userclk1 +0.052, userclk2 +0.104): **WNS +0.052 ns, TNS 0, WHS +0.024, all user specified timing constraints are met** (441055 setup endpoints, 0 failing). Bit `system_top.bit` md5 cd8502b4b636ca30b42c6a7905cd0591.
+* B (`ExtraTimingOpt`): after routing -0.130 to -0.243, stopped.
+* Flash image of variant A: the boot bit made with `updatemem` from A's `system_top.bit` and `system_top.mmi` (own BRAM locations) and the unchanged bootloader `kc705_boot.elf` of 5be7b3f (same MicroBlaze memory layout, `i_system_wrapper/system_i/sys_mb`); firmware image `kc705_cfgd_flash.bin` is the unchanged v1.7 (md5 21b5b64e...). Artifacts and MD5SUMS: `~/kc705_builds/6f2d70a3-m910x/`.
+* Source RTL is commit 6f2d70a3 (fourth build); the only difference to that build is the place directive, so this bitstream is a build of that commit with `fpga/scripts/impl_variant.tcl` (A). Order from here: flash backup, GitHub release `board-6f2d70a3-fw1.7`, program the image, warm reboot of the host PC, board tests (`board_test.py identity,pcie,firmware,cfg_readback`, `t1_check.py`, `t1_mixed.py`, GUI check).
+
+### Board result of 6f2d70a3 (variant A) + FW v1.7 (2026-12-19 02:10 flash, warm reboot of the host PC 02:12)
+Flash programmed and verified, FPGA booted from flash, host rebooted (`systemctl reboot`), board backup of the previous flash `~/kc705_builds/6f2d70a3-m910x/flash_backup_5be7b3f.bin` (md5 9ef705b68de8d6ee750ccb429629f894). Release `board-6f2d70a3-fw1.7`; rollback `board-5be7b3f-fw1.7`.
+* `board_test.py --only identity,pcie,firmware,cfg_readback`: identity PASS (FEATURES 0x0EFF, FPGA_VERSION 0x00020000), pcie PASS (5 GT/s x4), cfg_readback PASS (122 and 421 MB/s in two runs), firmware FAIL as in v1.6 / 5be7b3f (fw_features lacks the XADC / PMBus bits: PMBus polling stays off).
+* `t1_check.py` PASS (SRC_SEL routing, TX_SAMPLE_POWER -11.99 / -11.99 dBFS with the -12 dBFS CW, 0 when stopped); `t1_mixed.py` PASS (ch0 10 MHz DDR, ch1 25 MHz host stream, no underflow / late / seqerr).
+* GUI (`talise-config --txinj` with `src:` / `power`): both DDR -> -12.0 dBFS on both channels, 0 of 8 steps failed; interface detection PCIe present, SFP+ and 1GbE absent.
+* Timing closed at WNS +0.052 ns; the PCIe/XDMA paths that moved between builds are covered by the re-route hook for userclk1 and userclk2 (hook extended in this round).

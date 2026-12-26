@@ -1,0 +1,5 @@
+Warning: Ignoring XDG_SESSION_TYPE=wayland on Gnome. Use QT_QPA_PLATFORM=wayland to run on Wayland anyway.
+[INFO] KC705: /dev/xdma0 via pcie, FPGA 0.2.0 (6d79d02c), serial xxxxxxxxxxxxxx
+[INFO] KC705: host link PCIe Gen2 x4, 1,60 GB/s per direction for samples
+[INFO] KC705: profile tx491_orx491, 491,520 MSPS
+[INFO] KC705: ORx 61,440 MSPS = 491,520 MSPS / 8 (FPGA decimation)

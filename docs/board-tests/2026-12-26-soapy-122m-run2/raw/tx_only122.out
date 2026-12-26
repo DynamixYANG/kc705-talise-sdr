@@ -1,0 +1,4 @@
+[INFO] KC705: /dev/xdma0 via pcie, FPGA 0.2.0 (6d79d02c), serial xxxxxxxxxxxxxx
+[INFO] KC705: host link PCIe Gen2 x4, 1.60 GB/s per direction for samples
+[INFO] KC705: profile tx491_orx491, 491.520 MSPS
+RESULT tx-only rate=122.88 dur=30.00s samples=3690921984 avg=123.03 MS/s errs={} tx_underflows 0 -> 0

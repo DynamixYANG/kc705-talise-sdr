@@ -1,0 +1,155 @@
+# kc705-cfgd RPC: opcodes, status codes and bring-up steps. Single source of truth.
+# Generated into common/include/kc705/kc705_rpc_ops.h and tools/kc705ctl/kc705ctl/regmap.py
+# by tools/regmap/gen_regmap.py. Wire format: docs/protocol.md section 4.
+#
+# args / reply: list of 32-bit words. u64 = two words LO then HI. str32 = 8 words, NUL-padded ASCII.
+# job: true means the call returns STATUS JOB_STARTED with a job id; poll JOB_STATUS.
+
+status:
+  OK: 0x00
+  JOB_STARTED: 0x01
+  BUSY: 0x02
+  BAD_OPCODE: 0x10
+  BAD_ARG: 0x11
+  NOT_READY: 0x12
+  HW_ERROR: 0x13          # reply[0] = Talise / driver error code
+  NOT_SUPPORTED: 0x14
+  TIMEOUT: 0x15
+  NOT_FOUND: 0x16
+  LOCKED: 0x17
+  DENIED: 0x18
+  RANGE: 0x19
+
+job_state:
+  RUNNING: 0
+  DONE: 1
+  FAILED: 2
+
+# RADIO_STATE.STEP values, also the order of the bring-up sequence (design doc "上电与 JESD 建链顺序")
+steps:
+  NONE: 0
+  # Order follows the Talise documentation "Talise Initialization Sequence".
+  CLOCKS: 1        # Si5324 (10GbE refclk) + AD9528 device clock / SYSREF, wait for PLL lock
+  TALISE_INIT: 2   # reset ADRV9008-2, TALISE_openHw, TALISE_initialize (profile + ORx input), CLKPLL lock, multi-chip sync (SYSREF pulses), CLKPLL lock
+  ARM_LOAD: 3      # TALISE_initArm, stream processor image, TaliseTxArmFirmware.bin (ADRV9008-2 image), verify checksum
+  RF_PLL: 4        # set RF PLL, wait for lock; optional RF PLL phase-sync sequence (regs 0x180/0x182/0x1382 + 8 SYSREF pulses)
+  INIT_CALS: 5     # TALISE_runInitCals with PAs off (no external LOL), TALISE_waitInitCals
+  JESD_LINK: 6     # SYSREF to framer B (ORx) / deframer A (Tx), FPGA links, SYSREF
+  LINK_CHECK: 7    # CGS / ILAS / DATA on both sides
+  TRACK_CALS: 8    # enable tracking cals, radio on, pin mode (TAL_ORX_USES_RX_PINS), default gains
+  READY: 9
+
+lo:
+  RF_PLL: 0        # Tx LO (and ORx LO when the profile shares it)
+  AUX_LO: 1        # ORx auxiliary LO
+
+clk_source:
+  INTERNAL: 0
+  EXTERNAL_10M: 1
+
+ops:
+  # lifecycle
+  - {name: VERSION,        code: 0x0001, reply: [fw_version, api_version, arm_version, stream_version]}
+  - {name: STATUS,         code: 0x0002, reply: [step, ready, err_step, err_code, lo_locked_mask, jesd_flags, temp_mdegc]}
+  - {name: INIT,           code: 0x0003, args: [profile:str32], job: true, desc: "Full bring-up (steps 1-8); empty profile = default"}
+  - {name: RESET,          code: 0x0004, desc: "Hold ADRV9008 in reset, links down"}
+  - {name: JOB_STATUS,     code: 0x0005, args: [job_id], reply: [state, step, err_code]}
+  - {name: CAPS_GET, code: 0x0006, reply: [fw_features, contract_version, rpc_max_args, rpc_max_reply, board_id_flags]}
+  - {name: CHIP_INFO, code: 0x0007, reply: [product_id, device_rev, api_version, arm_version, chip_flags]}
+  - {name: RADIO_ON, code: 0x0008, reply: [radio_state]}
+  - {name: RADIO_OFF, code: 0x0009, reply: [radio_state]}
+  - {name: INIT_LOG, code: 0x000A, args: [from_index], reply: [next_index, count, "lines:str32[count]"]}
+  - {name: STEP_TIMES, code: 0x000B, reply: [count, "us:u32[count]"]}
+  # JESD
+  - {name: JESD_STATUS,    code: 0x0010, reply: [fpga_tx_state, fpga_rx_state, deframer_status, framer_status, lane_mask]}
+  - {name: JESD_PRBS,      code: 0x0011, args: [dir, order, duration_ms], job: true, desc: "dir 0 = Tx link, 1 = ORx link; order 7/15/31"}
+  - {name: JESD_PRBS_RESULT, code: 0x0012, reply: [lane0_errs, lane1_errs, lane2_errs, lane3_errs]}
+  - {name: JESD_RELINK,    code: 0x0013, job: true}
+  - {name: XCVR_EYE_RESULT, code: 0x0018, reply: [lane, width, height, samples_and_errors]}
+  - {name: XCVR_EYESCAN,   code: 0x0014, args: [dir, lane], job: true}
+  - {name: JESD_CFG, code: 0x0015, reply: [tx_L, tx_M, tx_F, tx_K, tx_S, tx_Np, orx_L, orx_M, orx_F, orx_K, orx_S, orx_Np, lane_rate_khz, tx_lane_xbar, orx_lane_xbar, scramble_mask, sysref_mode]}
+  - {name: MCS_STATUS, code: 0x0016, reply: [mcs_status]}
+  - {name: FRAMER_TEST, code: 0x0086, args: [pattern, enable]}
+  - {name: AUXADC_READ, code: 0x0082, args: [channel, samples], reply: [code, nominal_mv]}
+  # frequency
+  - {name: LO_RETUNE, code: 0x0023, args: [which, 'freq_hz:u64', flags], job: true}
+  - {name: ORX_LO_SRC_SET, code: 0x0024, args: [source], job: true}
+  - {name: ORX_LO_SRC_GET, code: 0x0025, reply: [source, 'freq_hz:u64']}
+  - {name: GTX_DRIVE, code: 0x0017, args: [direction, lane, diffctrl, postcursor, precursor, set], reply: [diffctrl, postcursor, precursor]}
+  - {name: TRACK_BATCH, code: 0x004A, args: [batch, set], reply: [batch]}
+  - {name: DC_OFFSET_SET, code: 0x004B, args: [channel, mshift]}
+  - {name: DC_OFFSET_GET, code: 0x004C, args: [channel], reply: [mshift]}
+  - {name: EXT_LOL_RESET, code: 0x0049, args: [tx_mask]}
+  - {name: TX_ATTEN_MODE, code: 0x003E, args: [mode, step_mdb, set], reply: [mode, step_mdb]}
+  - {name: DAC_FULL_SCALE, code: 0x003F, args: [boost, set], reply: [staged_boost, applied_boost]}
+  - {name: PA_PROT_SET, code: 0x004D, args: [enable_measurement, avg, threshold, peak_count, peak_threshold]}
+  - {name: PA_PROT_GET, code: 0x004E, reply: [enable_measurement, avg, threshold, peak_count, peak_threshold, alarm_flags]}
+  - {name: SET_LO,         code: 0x0020, args: [which, freq_hz:u64]}
+  - {name: GET_LO,         code: 0x0021, args: [which], reply: [freq_hz:u64]}
+  - {name: LO_LOCKED,      code: 0x0022, reply: [locked_mask]}
+  # gain
+  - {name: SET_TX_ATTEN,   code: 0x0030, args: [chan, atten_mdb]}
+  - {name: GET_TX_ATTEN,   code: 0x0031, args: [chan], reply: [atten_mdb]}
+  # chan of the ORx gain calls = ORx input (0 = ORx1, 1 = ORx2)
+  - {name: SET_ORX_GAIN,   code: 0x0032, args: [chan, gain_index]}
+  - {name: GET_ORX_GAIN,   code: 0x0033, args: [chan], reply: [gain_index, gain_mdb]}
+  - {name: LOAD_GAIN_TABLE, code: 0x0034, args: [name:str32]}
+  # ADRV9008-2: one ORx path, fed from ORx1 or ORx2
+  - {name: ORX_SELECT,     code: 0x0036, args: [input], job: true, desc: "0 = ORx1, 1 = ORx2. Switches live when ORx BW <= 200 MHz, otherwise re-runs steps 2-8; before INIT only stores the choice"}
+  - {name: ORX_INPUT,      code: 0x0037, reply: [input, live_switch], desc: "live_switch = 1 when the active profile can change input without re-init"}
+  # use case presets (channel enables, ORx LO source, cal masks, recommended profile); table in radio.h
+  - {name: USE_CASE_LIST,  code: 0x0038, reply: [count, "names:str32[count]"]}
+  - {name: USE_CASE_SET,   code: 0x0039, args: [name:str32, profile:str32], job: true, desc: "Empty profile = the preset's recommended profile. Re-runs steps 2-8 when the radio is up; before INIT only stores the choice"}
+  - {name: USE_CASE_INFO,  code: 0x003A, args: [name:str32], desc: "Empty name = active use case. tx_mask bit0 Tx1 bit1 Tx2; orx_lo = lo value", reply: [name:str32, tx_mask, orx_enable, orx_lo, init_cal_mask, track_cal_mask, profile:str32]}
+  - {name: GET_RANGES,     code: 0x0035, reply: [tx_atten_min_mdb, tx_atten_max_mdb, tx_atten_step_mdb, orx_index_min, orx_index_max, orx_gain_min_mdb, orx_gain_max_mdb, lo_min_hz:u64, lo_max_hz:u64]}
+  - {name: TX_ENABLE, code: 0x003B, args: [mask], reply: [mask]}
+  - {name: ORX_ENABLE, code: 0x003C, args: [enable], reply: [enable]}
+  - {name: CHAN_ENABLE_GET, code: 0x003D, reply: [rx_mask, tx_mask, orx_mask]}
+  # calibration
+  # masks are Talise taliseInitCalibrations_t / taliseTrackingCalibrations_t values, passed through unchanged
+  - {name: CAL_RUN,        code: 0x0040, args: [init_cal_mask], job: true}
+  - {name: CAL_STATUS,     code: 0x0041, reply: [done_mask, error_mask]}
+  - {name: TRACK_CAL_ENABLE, code: 0x0042, args: [track_mask], reply: [track_mask]}
+  - {name: TRACK_CAL_GET,  code: 0x0043, reply: [track_mask]}
+  - {name: CAL_INIT_MASK_SET, code: 0x0044, args: [init_cal_mask], reply: [init_cal_mask], desc: "Init cal mask for the next INIT / PROFILE_LOAD / USE_CASE_SET re-init; 0xFFFFFFFF = default. Allowed before INIT"}
+  - {name: CAL_INIT_MASK_GET, code: 0x0045, reply: [init_cal_mask]}
+  - {name: TRACK_CAL_STATUS, code: 0x0046, args: [track_cal], desc: "track_cal = one tracking cal bit (ORX1_QEC 0x04 ... TX2_QEC 0x80). metric: Tx QEC correction metric / ORx QEC self-check IRR in dB / Tx LOL correction metric", reply: [error_code, percent_complete, metric, iter_count, update_count, pending_mask]}
+  - {name: TRACK_CAL_RUN_WINDOW, code: 0x0047, args: [ms], desc: "Drop the ORx enable for ms so Tx tracking cals (Tx QEC / Tx LOL) can run, then enable ORx again", job: true}
+  - {name: CAL_ABORT, code: 0x0048, reply: [done_mask]}
+  # profile
+  - {name: PROFILE_LIST,   code: 0x0050, reply: [count, "names:str32[count]"]}
+  - {name: PROFILE_LOAD,   code: 0x0051, args: [name:str32], job: true, desc: "Re-runs steps 2-8"}
+  - {name: PROFILE_STORE,  code: 0x0052, args: [name:str32], desc: "Not implemented in v0.1"}
+  - {name: PROFILE_INFO,   code: 0x0053, args: [name:str32], desc: "Empty name = active profile", reply: [name:str32, sample_rate_hz, tx_bw_hz, orx_bw_hz, lane_rate_khz]}
+  - {name: PROFILE_DETAIL, code: 0x0054, args: [name:str32], reply: [tx_fir_interp, tx_hb1_interp, tx_hb2_interp, tx_int5_interp, tx_fir_taps, orx_fir_decim, orx_dec5, orx_hb1_decim, orx_fir_taps, rx_ddc_mode, rx_nco1_khz, rx_nco2_khz]}
+  # monitoring / misc
+  - {name: TEMPERATURE,    code: 0x0060, reply: [temp_mdegc]}
+  - {name: GPIO_SET,       code: 0x0061, args: [mask, value]}
+  - {name: TDD_PINS,       code: 0x0062, args: [pa_mask, lna_mask]}
+  - {name: PMBUS_RAILS,    code: 0x00A6, desc: "Reply: n, then per rail: rail_id, addr7, page, name:str32"}
+  - {name: TX_NCO,         code: 0x0085, args: [enable, tx1_khz, tx2_khz], desc: "TALISE_enableTxNco test tone (bypasses JESD); BUSY while the Tx stream is enabled"}
+  - {name: TX_SRC,         code: 0x00B0, args: [channel, source], reply: [source], desc: "TPL DAC data select: 0 TPL DDS, 2 dp_core (stream or DDR3 playback)"}
+  - {name: TX_DDS,         code: 0x00B1, args: [channel, tone, freq_hz_lo, freq_hz_hi, scale_mdbfs, phase_mdeg, enable], desc: "TPL DDS tone (signed frequency); enable also selects the DDS on that channel"}
+  - {name: TX_SAMPLE_POWER, code: 0x00B2, reply: [measure_enabled, tx1_power, tx2_power], desc: "TALISE_getTxSamplePower, linear, 32768 = 0 dBFS (digital power at the DAC input after the Talise Tx filters); needs the PA-protection measurement on (PA_PROT_SET). fw_features bit 30"}
+  - {name: CLK_STATUS,     code: 0x0070, reply: [source, locked_mask]}
+  - {name: CLK_SELECT,     code: 0x0071, args: [source]}
+  - {name: AD9528_STATUS, code: 0x0072, reply: [reg508, reg509, flags, vcxo_hz, vco_hz]}
+  - {name: AD9528_REG_READ, code: 0x0073, args: [addr, count], reply: [count, packed_bytes]}
+  - {name: AD9528_STAGE, code: 0x0074, args: [action, count, packed_pairs], reply: [staged_count]}
+  - {name: AD9528_APPLY, code: 0x0075, args: [flags], job: true}
+  - {name: AD9528_SYSREF, code: 0x0076, args: [mode, pulses]}
+  - {name: AD9528_STAGED_GET, code: 0x0077, args: [from], reply: [count, packed_pairs]}
+  - {name: RX_ENABLE, code: 0x0090, args: [mask], reply: [mask]}
+  - {name: SET_RX_GAIN, code: 0x0091, args: [channel, index]}
+  - {name: GET_RX_GAIN, code: 0x0092, args: [channel], reply: [index, gain_mdb]}
+  - {name: RX_GAIN_MODE, code: 0x0093, args: [mode, set], reply: [mode]}
+  - {name: AGC_CFG, code: 0x0094, args: [config_words, set], reply: [config_words]}
+  - {name: RX_DEC_POWER, code: 0x0095, args: [channel], reply: [mdbfs]}
+  - {name: RX_HD2_CFG, code: 0x0096, args: [enable], reply: [enable]}
+  - {name: RX_DIG_DC, code: 0x0097, args: [mask], reply: [mask]}
+  - {name: FRAMER_A_STATUS, code: 0x0098, reply: [status]}
+  - {name: SPI_READ, code: 0x00A0, args: [device, addr, count], reply: [count, packed_bytes]}
+  - {name: SPI_WRITE, code: 0x00A1, args: [device, addr, value]}
+  - {name: I2C_XFER, code: 0x00A2, args: [bus, mux_ch, addr7, wlen, wbyte, rlen], reply: [rlen, packed_bytes]}
+  - {name: I2C_SCAN, code: 0x00A3, args: [bus, mux_ch], reply: [mask0, mask1, mask2, mask3]}
+  - {name: EEPROM_READ, code: 0x00A4, args: [target, offset, length], reply: [length, packed_bytes]}

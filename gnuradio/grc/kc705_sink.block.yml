@@ -1,0 +1,64 @@
+id: kc705_sink
+label: KC705 Sink (Tx)
+category: '[KC705 ADRV9008]'
+flags: [python, throttle]
+
+parameters:
+- id: nchan
+  label: Num Channels
+  dtype: int
+  default: '1'
+  hide: part
+- id: samp_rate
+  label: Sample Rate
+  dtype: float
+  default: samp_rate
+- id: freq
+  label: Center Freq (Hz)
+  dtype: real
+  default: '2.4e9'
+- id: gain
+  label: Tx Gain (dB, 0 .. -41.95)
+  dtype: real
+  default: '-20'
+- id: bandwidth
+  label: Bandwidth (Hz, 0 = default)
+  dtype: real
+  default: '0'
+  hide: part
+- id: use_case
+  label: Use case (re-initialises the radio)
+  dtype: string
+  default: '""'
+  hide: part
+- id: dev
+  label: Device string
+  dtype: string
+  default: '"driver=kc705,transport=pcie"'
+  hide: part
+- id: stream_args
+  label: Stream arguments
+  dtype: string
+  default: '""'
+  hide: part
+
+inputs:
+- domain: stream
+  dtype: complex
+  multiplicity: ${nchan}
+
+templates:
+  imports: from gr_kc705 import kc705_sink
+  make: |-
+    kc705_sink(${samp_rate}, ${freq}, ${gain}, ${nchan}, ${bandwidth}, dev=${dev},
+               use_case=${use_case}, stream_args=${stream_args})
+  callbacks:
+  - set_freq(${freq})
+  - set_gain(${gain})
+
+documentation: |-
+  Tx1 (and Tx2 with Num Channels = 2) of the KC705 + ADRV9008 board. Tx gain is minus the attenuation.
+  Full scale is +-1.0; keep the amplitude below about 0.7 to stay clear of DAC clipping.
+  The host link limits streaming: PCIe Gen2 x4 carries up to 122.88 MSPS on Tx.
+
+file_format: 1

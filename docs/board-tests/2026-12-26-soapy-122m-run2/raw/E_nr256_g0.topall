@@ -1,0 +1,7 @@
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+  78560 user      20   0 4007612 354824 190880 R 237,5   1,1   1:53.39 python3
+    322 root      20   0       0      0      0 R  87,5   0,0   7:03.82 cmpl_status_th1
+  78570 user      25   5 1285872 112504  40340 S  81,2   0,3   0:29.02 python3
+  59531 user      20   0 1865464  70484  10796 S  75,0   0,2   1:33.95 missioncenter-m
+    324 root      20   0       0      0      0 R  56,2   0,0  17:37.93 cmpl_status_th3
+  59480 user      20   0 3459804 195120  78704 S  31,2   0,6   1:44.71 missioncenter

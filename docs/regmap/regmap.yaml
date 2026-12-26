@@ -1,0 +1,754 @@
+# KC705 + ADRV9008 register map: single source of truth.
+#
+# Generated from this file:
+#   common/include/kc705/kc705_regmap.h   (C, host + MicroBlaze firmware)  tools/regmap/gen_regmap.py
+#   tools/kc705ctl/kc705ctl/regmap.py      (Python, kc705ctl)               tools/regmap/gen_regmap.py
+#   fpga/rtl/common/kc705_regmap.vh        (Verilog)                        FPGA-side generator
+#
+# Conventions (agreed between host and FPGA threads):
+#   - AXI-Lite, every register 32 bit, byte addresses, little endian.
+#   - The same map is seen from all three masters: XDMA BAR (PCIe), UDP control port (SFP), MicroBlaze.
+#   - Each block's register at +0x00 is BLOCK_ID (RO): [31:16] two ASCII chars tag, [15:0] block version.
+#   - 64-bit values are a _LO / _HI pair. Reading _LO latches _HI, so read LO first, then HI.
+#     Writing _HI then _LO commits the 64-bit value on the _LO write.
+#   - access: ro (read only), rw (read/write), wo (write only, reads 0), rc (counter: reads do not clear it;
+#     write any value to clear),
+#     w1p (write 1 to pulse; reads 0). Firmware-owned registers are rw from the MicroBlaze and
+#     should be treated as ro by hosts; they are marked owner: fw.
+#   - "reset" is the value after FPGA configuration.
+
+version: 1
+protocol_version: 0x00020000   # [31:16] major, [15:0] minor; packet + RPC protocol, checked by host on open
+
+constants:
+  DEVICE_ID: 0x4B373035        # "K705"
+  PKT_MAGIC: 0xC705            # packet header magic (upper 16 bits of word 0)
+  PKT_VERSION: 0x0002          # packet header version (lower 16 bits of word 0)
+  PKT_HDR_BYTES: 32
+  PKT_PAYLOAD_ALIGN: 16
+  UDP_CTRL_PORT: 49705         # FPGA control port (register access, discovery)
+  UDP_DATA_PORT: 49706         # FPGA data port (Tx data in)
+  UDP_CFG_PORT: 49707          # FPGA config data channel (CFG: BURST_LOAD in, BURST_RB / CFG_ACK out)
+  TRANSPORT_NONE: 0
+  TRANSPORT_PCIE: 1
+  TRANSPORT_SFP: 2
+  FORMAT_SC16: 0
+  FORMAT_SC12: 1
+  MICROBLAZE_REG_BASE: 0x7C000000  # register window on the MicroBlaze AXI map; PCIe BAR / UDP addresses are offsets from it
+  BURST_LEN_ALIGN: 64
+
+blocks:
+
+  - name: SYS
+    base: 0x00000000
+    tag: "SY"
+    version: 1
+    desc: System identification and capabilities
+    regs:
+      - {name: BLOCK_ID,      offset: 0x00, access: ro, reset: 0x53590001}
+      - {name: DEVICE_ID,     offset: 0x04, access: ro, reset: 0x4B373035, desc: 'Always "K705"; host rejects anything else'}
+      - {name: FPGA_VERSION,  offset: 0x08, access: ro, desc: "[31:24] major [23:16] minor [15:0] patch"}
+      - {name: GIT_HASH,      offset: 0x0C, access: ro, desc: "First 8 hex digits of the FPGA repo commit"}
+      - {name: BUILD_TIME,    offset: 0x10, access: ro, desc: "Unix time of the bitstream build"}
+      - {name: PROTO_VERSION, offset: 0x14, access: ro, reset: 0x00020000, desc: "Packet + RPC protocol, [31:16] major [15:0] minor"}
+      - {name: SCRATCH,       offset: 0x18, access: rw, reset: 0x00000000}
+      - name: CAPS
+        offset: 0x1C
+        access: ro
+        desc: Features built into this image
+        fields:
+          - {name: PCIE,     bits: "0",  desc: "XDMA PCIe Gen2 x8 transport present"}
+          - {name: SFP,      bits: "1",  desc: "10GbE UDP transport present"}
+          - {name: DDR3,     bits: "2",  desc: "DDR3 burst engine present"}
+          - {name: SC12,     bits: "3",  desc: "sc12 wire format supported"}
+          - {name: TDD,      bits: "4",  desc: "TDD controller present"}
+          - {name: FFT,      bits: "5",  desc: "FPGA spectrum (FFT) mode present"}
+          - {name: RESAMP,   bits: "6",  desc: "Halfband rate conversion present (TX.INTERP, ORX.DECIM: x/÷ 2, 4, 8)"}
+          - {name: DBG,      bits: "7",  desc: "BIST / debug block present (DBG 0xB000: capture taps, loopbacks, power meters, ADRV9008 GPIO monitor; MON 0xA000 storage; ORX.SRC = 4)"}
+          - {name: NUM_TX,   bits: "11:8",  desc: "Number of Tx channels"}
+          - {name: NUM_ORX,  bits: "15:12", desc: "Number of ORx streams (1: the ADRV9008-2 runs one ORx path, input chosen with RPC ORX_SELECT)"}
+          - {name: NUM_RX,   bits: "20:17", desc: "Number of Rx slots in the stream (2: ORX.MODE = 1 streams Rx1 and Rx2; on the ADRV9008-2 only digital sources, ORX.SRC != 0, until the ADRV9009 card is fitted)"}
+          - {name: XADC,     bits: "16", desc: "Firmware reports XADC values in MON (XADC Wizard on the MicroBlaze bus)"}
+      - {name: DNA_LO,        offset: 0x20, access: ro, desc: "Device DNA bits 31:0 (used as serial)"}
+      - {name: DNA_HI,        offset: 0x24, access: ro, desc: "Device DNA bits 56:32"}
+      - {name: SAMPLE_RATE,   offset: 0x28, access: rw, owner: fw, desc: "Current JESD sample rate in Hz, written by kc705-cfgd after profile load"}
+      - name: RADIO_STATE
+        offset: 0x2C
+        access: rw
+        owner: fw
+        desc: Bring-up state published by kc705-cfgd, readable without RPC
+        fields:
+          - {name: STEP,   bits: "7:0",   desc: "Bring-up step reached (see RPC doc, 0 = not started, 9 = ready)"}
+          - {name: READY,  bits: "8",     desc: "Radio fully up (JESD linked, cals done)"}
+          - {name: ERROR,  bits: "9",     desc: "Bring-up stopped at STEP with ERR_CODE"}
+          - {name: ERR_CODE, bits: "31:16", desc: "Firmware error code"}
+      - {name: FW_HEARTBEAT,  offset: 0x30, access: rw, owner: fw, desc: "Incremented by kc705-cfgd every 100 ms"}
+      - name: FEATURES
+        offset: 0x34
+        access: ro
+        desc: "RTL feature bits (interface contract §1.1; build parameter, a bit is set only once the feature is verified)"
+        fields:
+          - {name: BURST_FIX,      bits: "0", desc: "burst_dma stop / restart fixed; BURST.CTRL.ABORT always returns the engine to idle"}
+          - {name: CFG_CHAN,       bits: "1", desc: "CFG config data channel block (0xC000)"}
+          - {name: CFG_PCIE,       bits: "2", desc: "CFG over XDMA c2h_1 / h2c_1"}
+          - {name: CFG_SFP,        bits: "3", desc: "CFG over UDP port 49707"}
+          - {name: ETH1G,          bits: "4", desc: "1GbE RJ45 transport (E1G 0xD000)"}
+          - {name: PMBUS,          bits: "5", desc: "PMBus master reachable by firmware"}
+          - {name: MON,            bits: "6", desc: "MON block (0xA000) storage present and filled by firmware"}
+          - {name: RB_OFFSET,      bits: "7", desc: "Partial readback (CFG.RB_OFFSET / RB_LEN)"}
+          - {name: ETH1G_DHCP,     bits: "8", desc: "1GbE DHCP client + fallback addressing"}
+          - {name: CFG_RATE_SPLIT, bits: "9", desc: "CFG.RATE_Q_TX / RATE_Q_RX"}
+          - {name: PCIE_LINK,      bits: "10", desc: "SYS.PCIE_LINK / PCIE_EVENTS are implemented"}
+          - {name: TX_SRC_SEL,     bits: "11", desc: "TX.SRC_SEL: per-channel Tx source (DDR module playback or host stream)"}
+          - {name: BURST_RX_LANE,  bits: "12", desc: "Second DDR3 lane: BURST.CTRL.ARM_RX / ABORT_RX / READBACK_RX, STATUS_RX, ERR_COUNT_RX; capture and CFG readback run while the Tx lane plays"}
+          - {name: MULTI_RX, bits: "15", desc: "ORX.MODE, SYS.RATE_RX / RATE_ORX present; two-slot decimation (ORX.CHAN_MASK = 11 with ORX.DECIM)"}
+          - {name: DBG_JESD_METERS, bits: "14", desc: "DBG power meters sit at the JESD ports only (T27): index 0 ORX_JESD, 1 RX1_JESD, 2 TX1_JESD, 3 TX2_JESD, 4 RX2_JESD, read through one time-shared engine (each meter updates once per scan round)"}
+          - {name: HDR_V2,         bits: "16", desc: "Data packet header version 2 (T19): source, stream_id, stride, epoch, lost; PKT_VERSION 2, PROTO_VERSION 2.0"}
+          - {name: DDR_RING,       bits: "13", desc: "Tx and ORx payload buffers are DDR3 rings (T9): TX.FIFO_SIZE reports the Tx ring (64 MiB), the ORx level counts the ORx ring (128 MiB); the stream behaviour is unchanged"}
+      - {name: CONTRACT_VERSION, offset: 0x38, access: ro, reset: 0x00020000, desc: "[31:16] major, [15:0] minor of the host interface contract implemented (2.0: packet header v2, T19; 1.1: DBG.LB_STATUS added)"}
+      - {name: FW_FEATURES,   offset: 0x3C, access: rw, owner: fw, desc: "Copy of CAPS_GET.fw_features published by kc705-cfgd at boot; hosts treat as ro"}
+      - {name: PKT_CLK_HZ,    offset: 0x40, access: ro, reset: 200000000, desc: "pkt_clk frequency in Hz"}
+      - name: PCIE_LINK
+        offset: 0x44
+        access: ro
+        desc: "PCIe link as negotiated, read from the endpoint's Link Status register about every millisecond (FEATURES.PCIE_LINK)"
+        fields:
+          - {name: SPEED,   bits: "3:0", desc: "1 = 2.5 GT/s, 2 = 5.0 GT/s"}
+          - {name: WIDTH,   bits: "9:4", desc: "Negotiated lanes"}
+          - {name: LINK_UP, bits: "16",  desc: "XDMA user_lnk_up"}
+          - {name: VALID,   bits: "17",  desc: "SPEED / WIDTH were read while the link was up"}
+      - name: PCIE_EVENTS
+        offset: 0x48
+        access: ro
+        desc: "Counts since configuration (not clearable, wrapping)"
+        fields:
+          - {name: LINK_DOWNS, bits: "15:0",  desc: "Falling edges of user_lnk_up"}
+          - {name: CHANGES,    bits: "31:16", desc: "Speed or width differed from the previous valid reading"}
+      - {name: DBG_RB0, offset: 0x4C, access: ro, desc: "Debug (RX lane readback): words left to deliver (rb_left)"}
+      - {name: DBG_RB1, offset: 0x50, access: ro, desc: "Debug: [15:0] read FIFO depth dev side, [31:16] ui side"}
+      - {name: DBG_RB2, offset: 0x54, access: ro, desc: "Debug: [15:0] DMA read beats outstanding, [31:16] DMA read beats left to request"}
+      - {name: DBG_RB3, offset: 0x58, access: ro, desc: "Debug: [0] read FIFO overflowed, [1] room, [2] rq valid, [3] rd busy, [4] rb_nz, [5] rb_last, [8:6] burst state, [16] hdr_any, [17] room_r, [18] hdr_ok, [19] has_room_r, [20] ring_hold, [27:21] payload depth low bits, [28] room to engine, [29] rb_en, [30] pz done, [31] pz running"}
+      - {name: RATE_RX,  offset: 0x5C, access: rw, owner: fw, desc: "Rx JESD sample rate in Hz (per Rx slot), written by kc705-cfgd after profile load; 0 = not set"}
+      - {name: RATE_ORX, offset: 0x60, access: rw, owner: fw, desc: "ORx JESD sample rate in Hz, written by kc705-cfgd after profile load; 0 = not set"}
+
+  - name: XPORT
+    base: 0x00001000
+    tag: "XP"
+    version: 1
+    desc: Transport selection and link status
+    regs:
+      - {name: BLOCK_ID,      offset: 0x00, access: ro, reset: 0x58500001}
+      - name: SEL
+        offset: 0x04
+        access: rw
+        reset: 0
+        desc: Data path owner. Change only takes effect while both stream engines are stopped.
+        fields:
+          - {name: TRANSPORT, bits: "1:0", desc: "0 none, 1 PCIe, 2 SFP"}
+      - name: STATUS
+        offset: 0x08
+        access: ro
+        fields:
+          - {name: PCIE_UP,   bits: "0", desc: "PCIe link trained"}
+          - {name: SFP_UP,    bits: "1", desc: "10GbE PCS block lock"}
+          - {name: BUSY,      bits: "2", desc: "A stream engine is running"}
+          - {name: ACTIVE,    bits: "5:4", desc: "Transport currently in effect"}
+      - {name: MAC_LO,        offset: 0x10, access: rw, desc: "FPGA MAC bits 31:0"}
+      - {name: MAC_HI,        offset: 0x14, access: rw, desc: "FPGA MAC bits 47:32"}
+      - {name: IP_ADDR,       offset: 0x18, access: rw, reset: 0xC0A80A02, desc: "FPGA IPv4 (default 192.168.10.2)"}
+      - {name: NETMASK,       offset: 0x1C, access: rw, reset: 0xFFFFFF00}
+      - {name: HOST_IP,       offset: 0x20, access: rw, desc: "Destination IPv4 for ORx data and Tx credits (set by host on stream setup)"}
+      - {name: HOST_RX_PORT,  offset: 0x24, access: rw, desc: "Host UDP port receiving ORx data packets"}
+      - {name: HOST_TX_PORT,  offset: 0x28, access: rw, desc: "Host UDP port receiving Tx credit packets"}
+      - {name: CREDIT_INTERVAL, offset: 0x2C, access: rw, reset: 8, desc: "Send a Tx credit packet every N Tx data packets consumed"}
+      - {name: UDP_PAYLOAD,   offset: 0x30, access: rw, reset: 8192, desc: "ORx payload bytes per UDP packet (multiple of 16)"}
+      - {name: RX_PKTS,       offset: 0x40, access: ro, desc: "UDP packets received (all ports)"}
+      - {name: TX_PKTS,       offset: 0x44, access: ro, desc: "UDP packets sent"}
+      - {name: DROPS,         offset: 0x48, access: rc, desc: "UDP packets dropped (bad header, FIFO full)"}
+      - {name: C2H_LEVEL,     offset: 0x4C, access: ro, desc: "Bytes in the PCIe C2H clock-crossing FIFO (64 KB), between the ORx framer and the XDMA"}
+      - {name: C2H_HWM,       offset: 0x50, access: rc, desc: "Highest C2H_LEVEL since cleared (write any value: restarts from the current level)"}
+
+  - name: TIME
+    base: 0x00002000
+    tag: "TK"
+    version: 1
+    desc: Timekeeper, 64-bit sample counter at the JESD sample rate
+    regs:
+      - {name: BLOCK_ID,      offset: 0x00, access: ro, reset: 0x544B0001}
+      - {name: NOW_LO,        offset: 0x04, access: ro, desc: "Current sample count bits 31:0 (latches NOW_HI)"}
+      - {name: NOW_HI,        offset: 0x08, access: ro}
+      - {name: SET_LO,        offset: 0x0C, access: rw}
+      - {name: SET_HI,        offset: 0x10, access: rw}
+      - name: CTRL
+        offset: 0x14
+        access: w1p
+        fields:
+          - {name: SET_NOW,     bits: "0", desc: "Load SET into the counter now"}
+          - {name: SET_NEXT_PPS, bits: "1", desc: "Load SET into the counter on the next PPS edge"}
+      - name: CFG
+        offset: 0x18
+        access: rw
+        fields:
+          - {name: PPS_SRC,  bits: "1:0", desc: "0 internal (1 Hz from sample clock), 1 external SMA"}
+      - {name: PPS_COUNT,     offset: 0x1C, access: ro}
+      - {name: PPS_LAST_LO,   offset: 0x20, access: ro, desc: "Sample count latched on last PPS (latches HI)"}
+      - {name: PPS_LAST_HI,   offset: 0x24, access: ro}
+
+  - name: TX
+    base: 0x00003000
+    tag: "TX"
+    version: 1
+    desc: Tx stream engine (host -> ADRV9008 Tx)
+    regs:
+      - {name: BLOCK_ID,      offset: 0x00, access: ro, reset: 0x54580001}
+      - name: CTRL
+        offset: 0x04
+        access: rw
+        fields:
+          - {name: ENABLE, bits: "0", desc: "Run the stream engine"}
+          - {name: FLUSH,  bits: "1", desc: "Drop FIFO contents (self clearing)"}
+      - {name: CHAN_MASK,     offset: 0x08, access: rw, reset: 0x3, desc: "bit n = Tx channel n enabled (packed by util_upack2)"}
+      - {name: FORMAT,        offset: 0x0C, access: rw, reset: 0, desc: "0 sc16, 1 sc12"}
+      - name: STATUS
+        offset: 0x10
+        access: ro
+        fields:
+          - {name: RUNNING,   bits: "0"}
+          - {name: IN_BURST,  bits: "1", desc: "Between SOB and EOB"}
+      - {name: UNDERFLOWS,    offset: 0x14, access: rc, desc: "Times the Tx FIFO ran dry inside a burst: one count per dry spell, however long (not per clock). Accumulates; write any value to clear"}
+      - {name: LATE,          offset: 0x18, access: rc, desc: "Packets dropped because their timestamp had passed"}
+      - {name: EOB_ACKS,      offset: 0x1C, access: ro, desc: "Bursts completed (EOB sample sent to DAC)"}
+      - {name: SEQ_ERRS,      offset: 0x20, access: rc, desc: "Sequence number gaps on received Tx packets"}
+      - {name: FIFO_LEVEL,    offset: 0x24, access: ro, desc: "Bytes currently in the Tx FIFO"}
+      - {name: FIFO_SIZE,     offset: 0x28, access: ro, desc: "Tx FIFO capacity in bytes (credit window for UDP)"}
+      - {name: LAST_SEQ,      offset: 0x2C, access: ro, desc: "Seq of last Tx packet accepted"}
+      - name: INTERP
+        offset: 0x30
+        access: rw
+        reset: 0
+        desc: "Halfband interpolation between the host stream and the DAC: host rate = SYS.SAMPLE_RATE / 2^LOG2. Change only while the engine and burst playback are stopped. Timestamps stay in device ticks; host sample k of a burst is at ts + k * 2^LOG2."
+        fields:
+          - {name: LOG2, bits: "1:0", desc: "0 off, 1 x2, 2 x4, 3 x8 (39-tap halfbands, image rejection > 70 dB)"}
+      - name: SRC_SEL
+        offset: 0x34
+        access: rw
+        reset: 0
+        desc: "Per-channel Tx source (FEATURES.TX_SRC_SEL). 0 keeps the legacy behaviour (a running DDR3 playback replaces the host stream on both channels). Otherwise each channel takes the DDR3 playback (a 1-channel buffer, copied to both channels if both bits are set) or the host stream. In a mixed setup (one bit set) the host stream must be a 1-channel stream: set TX.CHAN_MASK to the host channel. Timed starts are not 4-sample aligned in this mode."
+        fields:
+          - {name: DDR, bits: "1:0", desc: "bit n = Tx channel n takes the DDR module playback, 0 = host stream"}
+
+  - name: ORX
+    base: 0x00004000
+    tag: "RX"
+    version: 1
+    desc: ORx stream engine (ADRV9008 ORx -> host)
+    regs:
+      - {name: BLOCK_ID,      offset: 0x00, access: ro, reset: 0x52580001}
+      - name: CTRL
+        offset: 0x04
+        access: rw
+        fields:
+          - {name: ENABLE, bits: "0", desc: "Run the stream engine"}
+          - {name: FLUSH,  bits: "1", desc: "Drop FIFO contents (self clearing)"}
+          - {name: TIMED,  bits: "2", desc: "Start at START_TIME instead of immediately"}
+      - {name: CHAN_MASK,     offset: 0x08, access: rw, reset: 0x1, desc: "ORx stream slots; only bits below SYS.CAPS.NUM_ORX stick (bit 0 on ADRV9008-2)"}
+      - {name: FORMAT,        offset: 0x0C, access: rw, reset: 0}
+      - name: STATUS
+        offset: 0x10
+        access: ro
+        fields:
+          - {name: RUNNING,   bits: "0"}
+          - {name: DONE,      bits: "1", desc: "Finite capture of NUM_SAMPS completed"}
+          - {name: OVF,       bits: "2", desc: "Sticky: a packet was dropped since OVERFLOWS was last cleared"}
+      - {name: OVERFLOWS,     offset: 0x14, access: rc, desc: "Packets dropped because the payload FIFO could not take a whole packet (seq still advances; the next kept packet has DISCONT)"}
+      - {name: PKT_BYTES,     offset: 0x18, access: rw, reset: 65504, desc: "Payload bytes per ORx packet for PCIe (multiple of 16; larger writes are clamped to 65504, so header + payload fit one 64 KB XDMA C2H descriptor); UDP uses XPORT.UDP_PAYLOAD"}
+      - {name: START_TIME_LO, offset: 0x1C, access: rw}
+      - {name: START_TIME_HI, offset: 0x20, access: rw}
+      - {name: NUM_SAMPS_LO,  offset: 0x24, access: rw, desc: "Samples per channel to capture, 0 = continuous"}
+      - {name: NUM_SAMPS_HI,  offset: 0x28, access: rw}
+      - {name: FIFO_LEVEL,    offset: 0x2C, access: ro, desc: "Bytes in the ORx payload FIFO (512 KB)"}
+      - name: SRC
+        offset: 0x30
+        access: rw
+        reset: 0
+        desc: Data source select (debug)
+        fields:
+          - {name: SEL, bits: "2:0", desc: "0 JESD ORx, 1 internal ramp, 2 Tx loopback (digital, after TX.INTERP), 3 DDR3 readback, 4 Tx host words (interface loopback: the Tx stream's words before TX.INTERP straight into the packetizer, no ORX.DECIM; set ORX.CHAN_MASK = TX.CHAN_MASK and ORX.DECIM = TX.INTERP so packet timestamps step right; only if SYS.CAPS.DBG)"}
+      - name: DECIM
+        offset: 0x34
+        access: rw
+        reset: 0
+        desc: "Halfband decimation between the ADC and the host stream / DDR3 capture: host rate = SYS.SAMPLE_RATE / 2^LOG2. Needs one ORx slot (CHAN_MASK = 1). Timestamps stay in device ticks, corrected for filter delay; samples are 2^LOG2 ticks apart."
+        fields:
+          - {name: LOG2, bits: "1:0", desc: "0 off, 1 /2, 2 /4, 3 /8 (39-tap halfbands, alias rejection > 69 dB)"}
+      - {name: LOST_SAMPS,    offset: 0x38, access: rc, desc: "Samples per channel dropped with those packets (at the host rate)"}
+      - {name: FIFO_HWM,      offset: 0x3C, access: rc, desc: "Highest FIFO_LEVEL since cleared (write any value: restarts from the current level)"}
+      - {name: OVF_TOTAL,     offset: 0x40, access: ro, desc: "Packets dropped since configuration; never cleared by a write, so several tools can each take differences (wraps)"}
+      - name: MODE
+        offset: 0x44
+        access: rw
+        reset: 0
+        desc: "Stream input: 0 = ORx (slot 0 = ORx JESD), 1 = Rx (slot 0 = Rx1, slot 1 = Rx2; with ORX.SRC = 0 the Rx slots read zero until the Rx JESD links exist). Sampled when the stream starts: stop, write MODE / DECIM / CHAN_MASK, start. Only if SYS.FEATURES.MULTI_RX"
+        fields:
+          - {name: RX, bits: "0", desc: "1 = Rx stream (Rx1 / Rx2 slots)"}
+      - {name: INPUT, offset: 0x48, access: rw, reset: 0, desc: "ORx input selected in the Talise (0 ORx1, 1 ORx2); fw writes after each switch, latched at stream start into packet header v2 word1[31:28]"}
+
+  - name: BURST
+    base: 0x00005000
+    tag: "BU"
+    version: 1
+    desc: DDR3 burst engine (Tx playback + ORx capture, same trigger)
+    regs:
+      - {name: BLOCK_ID,      offset: 0x00, access: ro, reset: 0x42550001}
+      - name: CTRL
+        offset: 0x04
+        access: w1p
+        fields:
+          - {name: ARM,      bits: "0", desc: "Arm; starts at TRIG_TIME (or immediately if IMMEDIATE)"}
+          - {name: ABORT,    bits: "1"}
+          - {name: LOAD,     bits: "2", desc: "Route the Tx stream into the Tx region (waveform upload) until LOAD_DONE"}
+          - {name: LOAD_DONE, bits: "3"}
+          - {name: READBACK, bits: "4", desc: "Stream the ORx region out through the ORx stream engine"}
+          - {name: ARM_RX,   bits: "5", desc: "RX lane (FEATURES.BURST_RX_LANE): arm a capture-only job on the second DDR3 lane; runs while a Tx playback is running. Uses ORX_BASE / ORX_LEN / TRIG_TIME and MODE.IMMEDIATE, ignores MODE.PLAY / CAPTURE"}
+          - {name: ABORT_RX, bits: "6", desc: "RX lane only: stop its capture or readback. ABORT stops both lanes"}
+          - {name: READBACK_RX, bits: "7", desc: "Read the capture region out through the RX lane (works while the Tx lane plays)"}
+      - name: MODE
+        offset: 0x08
+        access: rw
+        fields:
+          - {name: PLAY,      bits: "0", desc: "Tx playback from DDR3"}
+          - {name: CAPTURE,   bits: "1", desc: "ORx capture to DDR3"}
+          - {name: IMMEDIATE, bits: "2", desc: "Ignore TRIG_TIME"}
+      - {name: TX_BASE,       offset: 0x0C, access: rw, desc: "Byte offset of Tx region in DDR3"}
+      - {name: TX_LEN,        offset: 0x10, access: rw, desc: "Tx waveform length in bytes (all enabled channels, multiple of 64)"}
+      - {name: TX_REPEAT,     offset: 0x14, access: rw, desc: "Number of playbacks, 0 = loop until ABORT"}
+      - {name: ORX_BASE,      offset: 0x18, access: rw}
+      - {name: ORX_LEN,       offset: 0x1C, access: rw, desc: "Capture length in bytes (multiple of 64)"}
+      - {name: TRIG_TIME_LO,  offset: 0x20, access: rw}
+      - {name: TRIG_TIME_HI,  offset: 0x24, access: rw}
+      - name: STATUS
+        offset: 0x28
+        access: ro
+        fields:
+          - {name: ARMED,   bits: "0"}
+          - {name: RUNNING, bits: "1"}
+          - {name: DONE,    bits: "2"}
+          - {name: ERROR,   bits: "3", desc: "DDR3 underrun/overrun, see ERR_COUNT"}
+          - {name: LOADING, bits: "4"}
+          - {name: CALIB,   bits: "8", desc: "MIG init_calib_complete"}
+      - {name: ERR_COUNT,     offset: 0x2C, access: rc}
+      - {name: LOADED_BYTES,  offset: 0x30, access: ro, desc: "Bytes written into the Tx region by the last LOAD"}
+      - {name: DDR_SIZE,      offset: 0x34, access: ro, desc: "Usable DDR3 bytes for Tx + ORx regions"}
+      - name: STATUS_RX
+        offset: 0x38
+        access: ro
+        desc: "RX lane status (FEATURES.BURST_RX_LANE), same bit layout as STATUS (LOADING is always 0)"
+        fields:
+          - {name: ARMED,   bits: "0"}
+          - {name: RUNNING, bits: "1"}
+          - {name: DONE,    bits: "2"}
+          - {name: ERROR,   bits: "3", desc: "capture overrun, see ERR_COUNT_RX"}
+          - {name: CALIB,   bits: "8", desc: "MIG init_calib_complete"}
+      - {name: ERR_COUNT_RX,  offset: 0x3C, access: rc, desc: "RX lane capture overruns"}
+
+  - name: TDD
+    base: 0x00006000
+    tag: "TD"
+    version: 1
+    desc: TDD windows and external PA/LNA control pins
+    regs:
+      - {name: BLOCK_ID,      offset: 0x00, access: ro, reset: 0x54440001}
+      - name: CTRL
+        offset: 0x04
+        access: rw
+        fields:
+          - {name: ENABLE,   bits: "0"}
+          - {name: SYNC_PPS, bits: "1", desc: "Align frame start to PPS"}
+      - {name: FRAME_LEN,     offset: 0x08, access: rw, desc: "Frame period in samples"}
+      - {name: TX_ON,         offset: 0x0C, access: rw, desc: "Tx window start (samples from frame start)"}
+      - {name: TX_OFF,        offset: 0x10, access: rw}
+      - {name: ORX_ON,        offset: 0x14, access: rw}
+      - {name: ORX_OFF,       offset: 0x18, access: rw}
+      - {name: PA_ON,         offset: 0x1C, access: rw}
+      - {name: PA_OFF,        offset: 0x20, access: rw}
+      - {name: LNA_ON,        offset: 0x24, access: rw}
+      - {name: LNA_OFF,       offset: 0x28, access: rw}
+      - {name: GPIO_OUT,      offset: 0x2C, access: rw, desc: "Manual pin levels when TDD disabled"}
+      - {name: GPIO_POL,      offset: 0x30, access: rw, desc: "Pin polarity invert mask"}
+      - {name: RX1_ON,        offset: 0x34, access: rw, desc: "Rx1 window start (samples from frame start), ORX.MODE = 1 slot 0"}
+      - {name: RX1_OFF,       offset: 0x38, access: rw}
+      - {name: RX2_ON,        offset: 0x3C, access: rw, desc: "Rx2 window start, ORX.MODE = 1 slot 1"}
+      - {name: RX2_OFF,       offset: 0x40, access: rw}
+      - name: RX_CTRL
+        offset: 0x44
+        access: rw
+        reset: 0
+        desc: "Per-Rx enable (T23)"
+        fields:
+          - {name: GATE, bits: "0", desc: "With TDD.CTRL.ENABLE and ORX.MODE = 1: an Rx slot reads zero outside its RX1 / RX2 window. 0: the windows are ignored (default)"}
+
+  - name: SPEC
+    base: 0x00007000
+    tag: "SP"
+    version: 1
+    desc: FPGA spectrum (FFT) mode, reserved for a later image; present only if SYS.CAPS.FFT
+    regs:
+      - {name: BLOCK_ID,      offset: 0x00, access: ro, reset: 0x53500001}
+      - name: CTRL
+        offset: 0x04
+        access: rw
+        fields:
+          - {name: ENABLE, bits: "0"}
+          - {name: CHAN,   bits: "5:4", desc: "ORx channel feeding the FFT"}
+      - {name: FFT_LOG2,      offset: 0x08, access: rw, reset: 12, desc: "log2 FFT size"}
+      - {name: AVG,           offset: 0x0C, access: rw, reset: 16, desc: "Number of power spectra averaged per output frame"}
+      - {name: WINDOW,        offset: 0x10, access: rw, desc: "0 rect, 1 hann, 2 blackman-harris"}
+      - {name: FRAMES,        offset: 0x14, access: ro, desc: "Output frames produced"}
+
+  - name: MBOX
+    base: 0x00008000
+    tag: "MB"
+    version: 1
+    desc: >
+      Host <-> MicroBlaze RPC mailbox, 4 KB dual-port BRAM.
+      0x000-0x7FF request buffer, 0x800-0xFEF response buffer, 0xFF0+ control.
+      BLOCK_ID sits in the control area (0xFFC) because +0x00 is buffer space.
+    regs:
+      - {name: REQ_BUF,       offset: 0x000, access: rw, count: 512, desc: "Request words (header + args), see kc705_rpc.h"}
+      - {name: RESP_BUF,      offset: 0x800, access: ro, count: 508, desc: "Response words, written by firmware"}
+      - name: DOORBELL
+        offset: 0xFF0
+        access: rw
+        desc: Host writes the request seq here after filling REQ_BUF; firmware polls / gets an IRQ
+        fields:
+          - {name: SEQ,   bits: "15:0"}
+          - {name: GO,    bits: "31"}
+      - name: RESP_STATUS
+        offset: 0xFF4
+        access: rw
+        owner: fw
+        desc: Firmware writes the seq of the completed request with DONE set once RESP_BUF is valid
+        fields:
+          - {name: SEQ,   bits: "15:0"}
+          - {name: DONE,  bits: "31"}
+      - {name: LOCK,          offset: 0xFF8, access: rw, desc: "Advisory owner token: write own token when 0, read back to confirm, write 0 to release"}
+      - {name: BLOCK_ID,      offset: 0xFFC, access: ro, reset: 0x4D420001}
+
+  - name: PANEL
+    base: 0x00009000
+    tag: "PN"
+    version: 1
+    desc: >
+      KC705 front panel, driven by the FPGA logic (rtl/panel/status_panel.v). LEDs GPIO_LED_0..7:
+      0 PCIe link up, 1 Tx JESD in sync (ADRV9008 SYNC~ high), 2 ORx JESD in sync (FPGA SYNC~ high),
+      3 Tx data to the DAC, 4 ORx data from the ADC (3/4 stretched to >= 50 ms), 5 SFP link up,
+      6 error latched (2 Hz blink), 7 heartbeat (JESD device clock running).
+      LCD, every second: "TX  dddd.dd MB/s" / "ORX dddd.dd MB/s" (TX_RATE / ORX_RATE); while ERRORS is
+      non-zero it alternates every second with "ERR TXJ ORJ PCIE" / "UF SEQ LATE OVF" (latched ones shown).
+      ERRORS clear on a write or on the centre push button (GPIO_SW_C).
+    regs:
+      - {name: BLOCK_ID,      offset: 0x00, access: ro, reset: 0x504E0001}
+      - name: CTRL
+        offset: 0x04
+        access: rw
+        reset: 0
+        desc: Hand the LEDs / LCD back to the MicroBlaze GPIOs (axi_gpio bits 16:9, axi_gpio_lcd)
+        fields:
+          - {name: LED_FW,  bits: "0", desc: "LEDs from the firmware GPIO"}
+          - {name: LCD_FW,  bits: "1", desc: "LCD from the firmware axi_gpio_lcd"}
+      - name: ERRORS
+        offset: 0x08
+        access: rc
+        desc: Latched errors since the last clear (write any value, or press GPIO_SW_C)
+        fields:
+          - {name: TXJ,   bits: "0", desc: "Tx JESD lost sync / resynced (SYNC~ low after being up 1 ms)"}
+          - {name: ORJ,   bits: "1", desc: "ORx JESD lost sync / resynced"}
+          - {name: PCIE,  bits: "2", desc: "PCIe link went down"}
+          - {name: UF,    bits: "3", desc: "Tx FIFO ran dry inside a burst (TX.UNDERFLOWS)"}
+          - {name: SEQ,   bits: "4", desc: "Tx sequence gap or bad packet (TX.SEQ_ERRS)"}
+          - {name: LATE,  bits: "5", desc: "Tx packet dropped as late (TX.LATE)"}
+          - {name: OVF,   bits: "6", desc: "ORx packet dropped (ORX.OVERFLOWS)"}
+      - {name: TX_RATE,       offset: 0x0C, access: ro, desc: "Tx JESD-side bytes of the enabled channels sent to the DAC in the last second (after TX.INTERP)"}
+      - {name: ORX_RATE,      offset: 0x10, access: ro, desc: "ORx JESD-side bytes of the enabled channels taken into the stream in the last second (before ORX.DECIM)"}
+      - {name: LEDS,          offset: 0x14, access: ro, desc: "Current panel LED pattern, bit n = GPIO_LED_n"}
+
+  - name: MON
+    base: 0x0000A000
+    tag: "MN"
+    version: 1
+    desc: >
+      Telemetry mirror (interface contract §1.5; layout 0x00-0x9C from bist-debug-plan §6.1). Storage present if
+      SYS.CAPS.DBG; the data is meaningful once SYS.FEATURES.MON is set. Hosts (PCIe BAR, UDP control) read only:
+      their writes are ignored. kc705-cfgd writes it through its private port (MicroBlaze address
+      0x7C02_0000 + offset, the same offsets), and sets the VALID bit of each group it has filled.
+    regs:
+      - {name: BLOCK_ID,         offset: 0x00, access: ro, reset: 0x4D4E0001}
+      - {name: SEQ,              offset: 0x04, access: rw, owner: fw, desc: "Incremented after each complete update"}
+      - {name: VALID,            offset: 0x08, access: rw, owner: fw, desc: "bit per group: 0 XADC, 1 AD temp, 2 AuxADC, 3 gain / atten, 4 PLL / LO, 5 Tx power, 6 JESD, 7 PMBus (UCD9248 rows), 8 AD9528 (0xA0-0xA8)"}
+      - {name: PERIOD_MS,        offset: 0x0C, access: rw, owner: fw}
+      - {name: FPGA_TEMP_MC,     offset: 0x10, access: rw, owner: fw, desc: "signed m°C"}
+      - {name: FPGA_TEMP_MAX_MC, offset: 0x14, access: rw, owner: fw}
+      - {name: VCCINT_MV,        offset: 0x18, access: rw, owner: fw}
+      - {name: VCCAUX_MV,        offset: 0x1C, access: rw, owner: fw}
+      - {name: VCCBRAM_MV,       offset: 0x20, access: rw, owner: fw}
+      - {name: XADC_VP_MV,       offset: 0x24, access: rw, owner: fw}
+      - {name: XADC_VAUX_MV,     offset: 0x28, access: rw, owner: fw, count: 2, desc: "VAUX0, VAUX8 (KC705 XADC header)"}
+      - {name: AD_TEMP_MC,       offset: 0x40, access: rw, owner: fw}
+      - {name: AD_AUXADC,        offset: 0x44, access: rw, owner: fw, count: 4, desc: "[15:0] mV, [31:16] raw code"}
+      - {name: ORX_IN_MDBM,      offset: 0x54, access: rw, owner: fw, desc: "ORx input power estimate: ORX_JESD meter dBFS + gain table + calibration, signed mdBm"}
+      - {name: ORX_DET,          offset: 0x58, access: rw, owner: fw, desc: "ORx analog detector flags (layout set once the source is known)"}
+      - {name: TX_ATTEN_MDB,     offset: 0x60, access: rw, owner: fw, count: 2}
+      - {name: ORX_GAIN,         offset: 0x68, access: rw, owner: fw, desc: "[7:0] index, [8] input (0 ORx1, 1 ORx2), [31:16] gain mdB"}
+      - {name: PLL_LOCK,         offset: 0x6C, access: rw, owner: fw, desc: "bit0 CLK, 1 RF, 2 AUX, 4 AD9528 PLL1, 5 AD9528 PLL2"}
+      - {name: RF_LO_HZ_LO,      offset: 0x70, access: rw, owner: fw}
+      - {name: RF_LO_HZ_HI,      offset: 0x74, access: rw, owner: fw}
+      - {name: AUX_LO_HZ_LO,     offset: 0x78, access: rw, owner: fw}
+      - {name: AUX_LO_HZ_HI,     offset: 0x7C, access: rw, owner: fw}
+      - {name: LO_SETTLED_TS_LO, offset: 0x80, access: rw, owner: fw, desc: "TIME.NOW when the last LO_RETUNE re-locked"}
+      - {name: LO_SETTLED_TS_HI, offset: 0x84, access: rw, owner: fw}
+      - {name: TX_PWR,           offset: 0x88, access: rw, owner: fw, count: 2, desc: "TALISE_getTxSamplePower raw (32768 = 0 dBFS)"}
+      - {name: PA_PROT_FLAGS,    offset: 0x90, access: rw, owner: fw}
+      - {name: RADIO_STATE,      offset: 0x94, access: rw, owner: fw, desc: "TALISE_getRadioState"}
+      - {name: TRACK_CALS,       offset: 0x98, access: rw, owner: fw, desc: "[15:0] enabled, [31:16] pending"}
+      - {name: JESD,             offset: 0x9C, access: rw, owner: fw, desc: "[7:0] framer, [15:8] deframer, [23:16] FPGA rx / tx state"}
+      - {name: AD9528_STAT,      offset: 0xA0, access: rw, owner: fw, desc: "[7:0] AD9528 reg 0x508, [15:8] reg 0x509, [16] PLL1_LD, [17] PLL2_LD, [18] REFA_OK, [19] REFB_OK, [20] VCXO_OK, [21] VCO_CAL_BUSY"}
+      - {name: AD9528_POLL_MS,   offset: 0xA4, access: rw, owner: fw, desc: "Age of AD9528_STAT in ms when written"}
+      - {name: AD9528_ERR,       offset: 0xA8, access: rw, owner: fw, desc: "Last AD9528 SPI error code (0 = ok)"}
+      - {name: PMBUS_SEQ,        offset: 0xC0, access: rw, owner: fw, desc: "Incremented after each full UCD9248 sweep"}
+      - {name: PMBUS_VALID,      offset: 0xC4, access: rw, owner: fw, desc: "bit r = rail r valid (r = 0..11)"}
+      - {name: PMBUS_ERR,        offset: 0xC8, access: rw, owner: fw, desc: "[7:0] last failing device address, [15:8] PMBus command, [31:16] error code"}
+      # rail r = device d (0 U55 @52, 1 U56 @53, 2 U89 @54) x 4 + PAGE p, at 0x100 + 0x10*r
+      - {name: RAIL_VOUT_MV,     offset: 0x100, stride: 0x10, count: 12, access: rw, owner: fw, desc: "READ_VOUT (VOUT_MODE LINEAR16) in mV"}
+      - {name: RAIL_IOUT_MA,     offset: 0x104, stride: 0x10, count: 12, access: rw, owner: fw, desc: "READ_IOUT (LINEAR11) in mA, signed"}
+      - {name: RAIL_TEMP_MC,     offset: 0x108, stride: 0x10, count: 12, access: rw, owner: fw, desc: "READ_TEMPERATURE_1 (LINEAR11) in m°C, signed"}
+      - {name: RAIL_STATUS,      offset: 0x10C, stride: 0x10, count: 12, access: rw, owner: fw, desc: "[15:0] STATUS_WORD, [31:16] rail id (firmware rail table index)"}
+
+  - name: DBG
+    base: 0x0000B000
+    tag: "DB"
+    version: 1
+    desc: >
+      BIST / debug, present if SYS.CAPS.DBG (bist-debug-plan §6.1; contract §1.6 moves the base to 0xB000).
+      DDR3 capture taps, digital loopbacks, power meters, ADRV9008 GPIO monitor counters. Device-rate taps
+      (0, 1, 3, 6, and 5 in loopback mode A) carry one channel, 2 samples per clock, stamped with their exact
+      sample time; host-rate taps (2, 4, and 5 in mode B) are the stream words with their own stamps.
+    regs:
+      - {name: BLOCK_ID,      offset: 0x00, access: ro, reset: 0x44420001}
+      - name: CAP_CTRL
+        offset: 0x04
+        access: rw
+        reset: 0
+        desc: "DDR3 capture source, written before BURST.CTRL.ARM (latched at ARM; READBACK uses the latched slot mask and sample spacing)"
+        fields:
+          - {name: EN,    bits: "0",     desc: "0: capture = ORx pipeline (as without DBG); 1: capture = TAP_A (and TAP_B)"}
+          - {name: DUAL,  bits: "1",     desc: "TAP_A in slot 0 and TAP_B in slot 1, interleaved like 2 ORx channels"}
+          - {name: TX_CH, bits: "2",     desc: "Tx channel of the single-slot Tx taps (3 TX_JESD, 5 TX_LB_SRC in mode A): 0 Tx1, 1 Tx2"}
+          - {name: TAP_A, bits: "11:8",  desc: "0 ORX_JESD, 1 ORX_SRC, 2 ORX_HOST, 3 TX_JESD, 4 TX_HOST, 5 TX_LB_SRC (loopback source before the Tx selector, rate of LB_CTRL.TX_SRC), 6 RAMP (I = t, Q = ~t)"}
+          - {name: TAP_B, bits: "15:12", desc: "Second tap for DUAL"}
+      - name: CAP_STATUS
+        offset: 0x08
+        access: ro
+        desc: What CAP_CTRL selects now. With CFG_ERR and EN set, BURST.CTRL.ARM is refused.
+        fields:
+          - {name: CFG_ERR,   bits: "0",   desc: "DUAL with a tap that is not device rate (dual capture needs two device-rate taps), or a tap number above 6"}
+          - {name: RATE_LOG2, bits: "5:4", desc: "Ticks between captured samples = 2^RATE_LOG2"}
+          - {name: CHAN_MASK, bits: "9:8", desc: "Slot mask of the captured words (packet chan_mask on READBACK)"}
+      - {name: CAP_LAT,       offset: 0x0C, access: ro, desc: "Pipeline delay of TAP_A from the tap to the DDR3 write, in ticks; informative only: the capture stamps are already exact sample times"}
+      - name: LB_CTRL
+        offset: 0x10
+        access: rw
+        reset: 0
+        fields:
+          - {name: TX_SRC, bits: "1:0", desc: "Tx source: 0 normal, 1 (A) ORx JESD -> Tx DAC (device rate, x LB_GAIN, delayed LB_DELAY), 2 (B) ORx after ORX.DECIM -> TX.INTERP input (host rate, x LB_GAIN; needs TX.INTERP = ORX.DECIM and one Tx channel in TX.CHAN_MASK), 3 zeros"}
+          - {name: TX_MAP, bits: "5:4", desc: "TX_SRC 1: Tx channels that get the loopback (bit0 Tx1, bit1 Tx2)"}
+          - {name: ARM,    bits: "8",   desc: "Loopback on. Cleared in effect (LB_STATUS.EXPIRED) after LB_TIMEOUT PPS seconds; write 0 then 1 to re-arm"}
+      - {name: LB_GAIN,       offset: 0x14, access: rw, reset: 0, desc: "Loopback gain, signed Q1.15 in [15:0] (0x7FFF = 1.0); 0 = mute (reset)"}
+      - {name: LB_DELAY,      offset: 0x18, access: rw, reset: 0, desc: "Mode A: extra delay in dev clocks (0-255), 2 ticks each"}
+      - {name: LB_TIMEOUT,    offset: 0x1C, access: rw, reset: 10, desc: "PPS seconds until an armed loopback mutes itself, 0 = no limit"}
+      - {name: LB_LAT,        offset: 0x20, access: ro, desc: "Mode A: ticks from an ORx sample at the TPL to the same sample at the Tx TPL (includes LB_DELAY); 0 for the other modes"}
+      - name: LB_STATUS
+        offset: 0x24
+        access: ro
+        desc: "Added by contract 1.1 (CONTRACT_VERSION minor 1): loopback state"
+        fields:
+          - {name: ACTIVE,   bits: "0", desc: "Loopback driving the Tx path now"}
+          - {name: EXPIRED,  bits: "1", desc: "LB_TIMEOUT ran out"}
+          - {name: UNDERRUN, bits: "2", desc: "TX_SRC 2: the interpolator asked for a word the decimator had not produced yet (zeros sent); sticky while armed"}
+      - name: PM_CTRL
+        offset: 0x40
+        access: rw
+        reset: 0x110
+        desc: Power meter and GPIO monitor window
+        fields:
+          - {name: LOG2N, bits: "4:0", desc: "Window = 2^LOG2N input words per meter (10-24, clamped) and 2^LOG2N device clocks for the GPIO monitor"}
+          - {name: RUN,   bits: "8",   desc: "Meters and GPIO monitor run continuously, results latch at every window end; 0 holds the last results"}
+      - {name: PM_CLIP,       offset: 0x44, access: rw, reset: 32767, desc: "|I| or |Q| at or above this counts as a clip"}
+      # meters m (all at JESD ports, one time-shared engine, T27): 0 ORX_JESD (ORx slot 0 at the TPL), 1 RX1_JESD, 2 TX1_JESD, 3 TX2_JESD, 4 RX2_JESD (Rx1/Rx2: ADRV9009 Rx link, T24; until then never updated, SEQ = 0), at 0x100 + 0x20*m. Each meter updates once per scan round (~5 windows)
+      - {name: PM_PWR_LO,     offset: 0x100, stride: 0x20, count: 5, access: ro, desc: "Mean I^2+Q^2 per sample over the last window (full-scale square wave = 2^31; a full-scale sine = 2^30 = 0 dBFS). Reading LO latches HI and the rest of the set"}
+      - {name: PM_PWR_HI,     offset: 0x104, stride: 0x20, count: 5, access: ro}
+      - {name: PM_PEAK,       offset: 0x108, stride: 0x20, count: 5, access: ro, desc: "max(|I|,|Q|) in the window"}
+      - {name: PM_CLIPS,      offset: 0x10C, stride: 0x20, count: 5, access: ro, desc: "Samples with |I| or |Q| >= PM_CLIP in the window"}
+      - {name: PM_DC_I,       offset: 0x110, stride: 0x20, count: 5, access: ro, desc: "Mean I (signed)"}
+      - {name: PM_DC_Q,       offset: 0x114, stride: 0x20, count: 5, access: ro, desc: "Mean Q (signed)"}
+      - {name: PM_SEQ,        offset: 0x118, stride: 0x20, count: 5, access: ro, desc: "Window counter"}
+      # ADRV9008 GPIO_0..7 (Talise GPIO monitor outputs, TALISE_setGpioMonitorOut), synchronised to the device clock
+      - {name: GPMON_EDGES,   offset: 0x200, count: 8, access: ro, desc: "Rising edges of ADRV9008 GPIO_n in the last window"}
+      - {name: GPMON_HIGH,    offset: 0x220, count: 8, access: ro, desc: "Device clocks GPIO_n was high in the last window"}
+      - {name: GPMON_STICKY,  offset: 0x240, access: rc, desc: "bit n: GPIO_n was high since the last clear (write any value)"}
+      - {name: GPMON_LEVEL,   offset: 0x244, access: ro, desc: "GPIO_7..0 now"}
+
+  - name: CFG
+    base: 0x0000C000
+    tag: "CF"
+    version: 1
+    desc: >
+      Config data channel (interface contract §1.3): DDR3 readback and waveform upload on a path of its own,
+      rate limited. Present iff SYS.FEATURES.CFG_CHAN, otherwise the block reads 0. Reset values keep the
+      legacy behaviour (readback through the ORx stream engine, load from the Tx stream).
+    regs:
+      - {name: BLOCK_ID,      offset: 0x00, access: ro, reset: 0x43460001}
+      - name: CTRL
+        offset: 0x04
+        access: rw
+        reset: 0x00000004
+        fields:
+          - {name: RB_ROUTE, bits: "0",   desc: "1: CFG.CMD.RB_START reads back on the CFG channel"}
+          - {name: LD_ROUTE, bits: "1",   desc: "1: BURST.CTRL.LOAD takes BURST_LOAD packets from the CFG channel"}
+          - {name: PACE_EN,  bits: "2",   desc: "Token bucket active (PCIe both directions; UDP egress)"}
+          - {name: LINK,     bits: "5:4", desc: "0 none, 1 PCIe (c2h_1/h2c_1), 2 SFP (UDP 49707), 3 1GbE (UDP 49707). Changes only while STATUS.BUSY = 0"}
+      - name: CMD
+        offset: 0x08
+        access: w1p
+        fields:
+          - {name: RB_START,   bits: "0"}
+          - {name: ABORT,      bits: "1", desc: "Stop a CFG readback / load and flush the CFG FIFOs"}
+          - {name: LD_ACK_NOW, bits: "2"}
+          - {name: CLR,        bits: "3", desc: "Clear sticky status and counters"}
+      - name: STATUS
+        offset: 0x0C
+        access: ro
+        fields:
+          - {name: BUSY,       bits: "0"}
+          - {name: RB_DONE,    bits: "1"}
+          - {name: LD_ACTIVE,  bits: "2"}
+          - {name: CFG_ERR,    bits: "3", desc: "Refused command: bad LINK change, no link selected, burst engine busy, bad RB_OFFSET / RB_LEN"}
+          - {name: LINK_UP,    bits: "4"}
+          - {name: LD_SEQ_ERR, bits: "5"}
+          - {name: DDR_BUSY,   bits: "6"}
+      - {name: RATE_Q,        offset: 0x10, access: rw, reset: 0x00800000, desc: "Token refill, bytes per pkt_clk, Q8.24 (0x00800000 = 1 Gbit/s)"}
+      - {name: BUCKET_BYTES,  offset: 0x14, access: rw, reset: 65536, desc: "Bucket depth in bytes, 16..1048576, multiple of 16 (clamped)"}
+      - {name: RB_OFFSET,     offset: 0x18, access: rw, desc: "Byte offset in the ORx region, multiple of 64"}
+      - {name: RB_LEN,        offset: 0x1C, access: rw, desc: "Bytes to read back, multiple of 64; 0 = BURST.ORX_LEN - RB_OFFSET"}
+      - {name: PKT_BYTES,     offset: 0x20, access: rw, reset: 1440, desc: "Payload bytes per CFG packet (multiple of 16; clamped to 65472 on PCIe, 8160 on SFP, 1440 on 1GbE)"}
+      - {name: HOST_IP,       offset: 0x24, access: rw, desc: "Destination IPv4 of CFG packets on UDP"}
+      - {name: HOST_PORT,     offset: 0x28, access: rw, desc: "Destination UDP port of CFG packets on the host"}
+      - {name: LD_EXPECT,     offset: 0x2C, access: ro, desc: "Next load byte offset the FPGA accepts"}
+      - {name: LD_ACK_EVERY,  offset: 0x30, access: rw, reset: 16, desc: "CFG_ACK after every N accepted load packets; 0 = only at LOAD_DONE / LD_ACK_NOW"}
+      - {name: RB_BYTES,      offset: 0x34, access: ro, desc: "Payload bytes sent by the current / last readback"}
+      - {name: TX_PKTS,       offset: 0x38, access: ro, desc: "CFG packets sent"}
+      - {name: RX_PKTS,       offset: 0x3C, access: ro, desc: "CFG load packets accepted"}
+      - {name: DROPS,         offset: 0x40, access: rc, desc: "CFG packets dropped (bad header, wrong offset, no load active)"}
+      - {name: OWNER,         offset: 0x44, access: rw, desc: "Advisory owner token; hardware does not enforce"}
+      - {name: THRU_BPS,      offset: 0x48, access: ro, desc: "CFG payload bytes in the last second, both directions"}
+      - {name: RATE_Q_TX,     offset: 0x4C, access: rw, desc: "Egress rate, Q8.24; 0 = RATE_Q"}
+      - {name: RATE_Q_RX,     offset: 0x50, access: rw, desc: "Ingress rate (PCIe), Q8.24; 0 = RATE_Q"}
+
+  - name: E1G
+    base: 0x0000D000
+    tag: "E1"
+    version: 1
+    desc: >
+      1GbE RJ45 transport (interface contract §1.4): control port 49705 and CFG port 49707 on the 88E1111,
+      static address only (no DHCP in this build). Present iff SYS.FEATURES.ETH1G, otherwise reads 0.
+    regs:
+      - {name: BLOCK_ID,      offset: 0x00, access: ro, reset: 0x45310001}
+      - name: CTRL
+        offset: 0x04
+        access: rw
+        reset: 0x00000001
+        fields:
+          - {name: EN,        bits: "0", desc: "MAC and UDP stack on"}
+          - {name: PHY_RESET, bits: "1", desc: "1: hold the PHY in reset"}
+      - name: STATUS
+        offset: 0x08
+        access: ro
+        fields:
+          - {name: LINK_UP,     bits: "0"}
+          - {name: SPEED,       bits: "2:1", desc: "0 10, 1 100, 2 1000 Mb/s (PHY status, MDIO poll)"}
+          - {name: FULL_DUPLEX, bits: "3"}
+          - {name: MDIO_BUSY,   bits: "4"}
+      - {name: IP_CFG,        offset: 0x0C, access: ro, desc: "[2:0] 0 disabled or link down, 5 static (FALLBACK_IP)"}
+      - {name: MAC_LO,        offset: 0x10, access: rw, desc: "MAC bits 31:0 (reset from the build; must differ from XPORT.MAC)"}
+      - {name: MAC_HI,        offset: 0x14, access: rw, desc: "MAC bits 47:32"}
+      - {name: IP_ADDR,       offset: 0x18, access: ro, desc: "Effective IPv4 address"}
+      - {name: NETMASK,       offset: 0x1C, access: ro}
+      - {name: GATEWAY,       offset: 0x20, access: ro, desc: "0 (no router)"}
+      - {name: MDIO_CMD,      offset: 0x24, access: rw, desc: "[4:0] register, [9:5] PHY address (7), [10] write, [31] go (self clearing)"}
+      - {name: MDIO_DATA,     offset: 0x28, access: rw, desc: "[15:0] write data; reads the last read result"}
+      - {name: FALLBACK_IP,   offset: 0x2C, access: rw, reset: 0xC0A832FE, desc: "Static IPv4 address (192.168.50.254)"}
+      - {name: FALLBACK_MASK, offset: 0x30, access: rw, reset: 0xFFFFFF00}
+      - {name: RX_PKTS,       offset: 0x40, access: ro}
+      - {name: TX_PKTS,       offset: 0x44, access: ro}
+      - {name: DROPS,         offset: 0x48, access: rc}
+      - {name: RX_ERRS,       offset: 0x4C, access: rc, desc: "Frames dropped for bad FCS / RX_ER"}
+
+  - name: STAT
+    base: 0x0000E000
+    tag: "ST"
+    version: 1
+    desc: >
+      Data-path statistics (rtl-tasks T28, T32). Conservation counters at each stage of the ORx and Tx paths and a
+      continuous peak hold / clip count per JESD port (0 ORX, 1 RX1, 2 TX1, 3 TX2, 4 RX2; RX1/RX2 read 0 until the
+      ADRV9009 Rx link). Every value below SNAP_SEQ is frozen by CTRL.SNAP, so _LO / _HI pairs and the different
+      counters belong to the same instant (device and packet sides latch within a few clocks of each other; stop and
+      drain a stream before reconciling). Peaks, clips and C2H_STALL_MAX cover the interval since the previous SNAP;
+      the other counters run free until CTRL.CLR. Clip threshold = DBG.PM_CLIP (0 or no DBG: full scale).
+    regs:
+      - {name: BLOCK_ID,      offset: 0x00, access: ro, reset: 0x53540001}
+      - name: CTRL
+        offset: 0x04
+        access: w1p
+        fields:
+          - {name: SNAP, bits: "0", desc: "Latch all counters; restart the peak / clip / stall interval"}
+          - {name: CLR,  bits: "1", desc: "Zero the free-running counters"}
+      - {name: SNAP_SEQ,      offset: 0x08, access: ro, desc: "Snapshots latched: [7:0] packet clock, [15:8] XDMA clock, [31:16] device clock (low 8 bits); all three advanced = snapshot complete"}
+      - {name: ORX_IN_WORDS_LO,   offset: 0x10, access: ro, desc: "128-bit ORx words taken into packetizer slots (kept or dropped)"}
+      - {name: ORX_IN_WORDS_HI,   offset: 0x14, access: ro}
+      - {name: ORX_KEPT_WORDS_LO, offset: 0x18, access: ro, desc: "... of which into kept slots (dropped = IN - KEPT)"}
+      - {name: ORX_KEPT_WORDS_HI, offset: 0x1C, access: ro}
+      - {name: TX_DAC_WORDS_LO,   offset: 0x20, access: ro, desc: "128-bit host-stream Tx payload words handed to the DAC path"}
+      - {name: TX_DAC_WORDS_HI,   offset: 0x24, access: ro}
+      - {name: PZ_PKTS,       offset: 0x28, access: ro, desc: "ORx packets leaving the packetizer (any transport)"}
+      - {name: C2H_PKTS,      offset: 0x2C, access: ro, desc: "Packets accepted by the XDMA C2H stream"}
+      - {name: C2H_BEATS_LO,  offset: 0x30, access: ro, desc: "16-byte beats accepted by the XDMA C2H stream"}
+      - {name: C2H_BEATS_HI,  offset: 0x34, access: ro}
+      - {name: C2H_STALL_MAX, offset: 0x38, access: ro, desc: "Longest run of packet clocks with C2H tvalid and !tready in the interval"}
+      - {name: H2C_PKTS,      offset: 0x3C, access: ro, desc: "Packets received on the XDMA H2C stream"}
+      - {name: H2C_BEATS_LO,  offset: 0x40, access: ro}
+      - {name: H2C_BEATS_HI,  offset: 0x44, access: ro}
+      - {name: PEAK0,         offset: 0x48, access: ro, desc: "ORX_JESD: max(|I|,|Q|) in the interval"}
+      - {name: CLIPS0,        offset: 0x4C, access: ro, desc: "ORX_JESD: samples with |I| or |Q| >= clip in the interval"}
+      - {name: PEAK1,         offset: 0x50, access: ro, desc: "RX1_JESD"}
+      - {name: CLIPS1,        offset: 0x54, access: ro}
+      - {name: PEAK2,         offset: 0x58, access: ro, desc: "TX1_JESD"}
+      - {name: CLIPS2,        offset: 0x5C, access: ro}
+      - {name: PEAK3,         offset: 0x60, access: ro, desc: "TX2_JESD"}
+      - {name: CLIPS3,        offset: 0x64, access: ro}
+      - {name: PEAK4,         offset: 0x68, access: ro, desc: "RX2_JESD"}
+      - {name: CLIPS4,        offset: 0x6C, access: ro}
+
+  - name: ADI
+    base: 0x00010000
+    tag: "AD"
+    version: 1
+    desc: >
+      ADI IP cores, mapped for read-only debug by hosts; writes belong to kc705-cfgd.
+      Each sub-window has the ADI core's own register layout (no BLOCK_ID convention). The JESD (16 KB)
+      and TPL (8 KB) cores decode their whole AXI address, so each window is that size and aligned to it.
+    regs:
+      - {name: TX_XCVR,       offset: 0x0000, access: ro, window: 0x1000, desc: "axi_adxcvr (Tx)"}
+      - {name: RX_XCVR,       offset: 0x1000, access: ro, window: 0x1000, desc: "axi_adxcvr (ORx)"}
+      - {name: TX_TPL,        offset: 0x2000, access: ro, window: 0x2000, desc: "ad_ip_jesd204_tpl_dac"}
+      - {name: TX_JESD,       offset: 0x4000, access: ro, window: 0x4000, desc: "axi_jesd204_tx"}
+      - {name: RX_JESD,       offset: 0x8000, access: ro, window: 0x4000, desc: "axi_jesd204_rx"}
+      - {name: RX_TPL,        offset: 0xC000, access: ro, window: 0x2000, desc: "ad_ip_jesd204_tpl_adc"}
